@@ -1,7 +1,7 @@
 # Cloudflare Pages configuration reference.
 # The deploy workflow passes the real project name from GitHub variables.
 # Public variables are set in the Pages dashboard, not in this file.
-name = "reel-trial-web"
+name = "ai-engine"
 pages_build_output_dir = "apps/web/dist"
 compatibility_date = "2026-11-01"
 

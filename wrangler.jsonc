@@ -5,7 +5,7 @@
   // "The Cloudflare application detection logic has been run in the root of a workspace".
   // Il nome deve essere uguale a quello del Worker nel pannello Cloudflare.
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "reel-trial-web",
+  "name": "ai-engine",
   "compatibility_date": "2026-11-01",
   "assets": {
     "directory": "./apps/web/dist",
