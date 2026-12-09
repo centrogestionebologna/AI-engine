@@ -1,0 +1,417 @@
+import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
+import { z } from "zod";
+import {
+  LIMITS,
+  buildSlots,
+  confirmScheduleSchema,
+  generateVariantParams,
+  validateSlots,
+} from "@app/shared";
+import type { Level } from "@app/shared";
+import {
+  REGION,
+  IG_TOKEN_ENC_KEY,
+  R2_ACCESS_KEY_ID,
+  R2_SECRET_ACCESS_KEY,
+  TASKS_SECRET,
+} from "./lib/env.js";
+import {
+  assertOwnedBatch,
+  assertQuota,
+  audit,
+  db,
+  enforceRateLimit,
+  getProfile,
+  incrementUsage,
+  now,
+  requireUid,
+  assertActivePlan,
+} from "./lib/admin.js";
+import { downloadToFile, objectExists, presignGet, presignPut, uploadFile } from "./lib/r2.js";
+import { isTokenExpired } from "./lib/instagram.js";
+import { enqueueRender } from "./lib/tasks.js";
+import { probeVideo, renderThumbnail, renderVariant, targetFrame, withTempDir } from "./lib/render.js";
+
+const createBatchInput = z.object({
+  title: z.string().trim().min(2).max(LIMITS.titleMaxChars),
+  level: z.enum(["light", "medium", "strong"]),
+  variantCount: z.number().int().min(3).max(LIMITS.maxVariantsPerBatch),
+  sourceVideo: z.object({
+    fileName: z.string().min(1).max(200),
+    duration: z.number().min(LIMITS.minDurationSeconds).max(LIMITS.maxDurationSeconds),
+    width: z.number().int().min(240).max(8192),
+    height: z.number().int().min(240).max(8192),
+    size: z.number().int().min(LIMITS.minVideoBytes).max(LIMITS.maxVideoBytes),
+    mime: z.enum(["video/mp4", "video/quicktime"]),
+  }),
+});
+
+export const createBatch = onCall(
+  { region: REGION, memory: "256MiB", secrets: [R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY], timeoutSeconds: 60 },
+  async (request) => {
+    const uid = requireUid(request);
+    await enforceRateLimit(uid, "createBatch", 20, 3600);
+    const input = createBatchInput.parse(request.data);
+    await assertQuota(uid, input.variantCount);
+
+    const batchRef = db.collection("batches").doc();
+    const ext = input.sourceVideo.mime === "video/quicktime" ? "mov" : "mp4";
+    const r2Key = `originals/${uid}/${batchRef.id}/source.${ext}`;
+    const uploadUrl = await presignPut(r2Key, input.sourceVideo.mime, LIMITS.uploadUrlTtlSeconds);
+    const timestamp = now();
+
+    await batchRef.set({
+      ownerUid: uid,
+      title: input.title,
+      status: "uploading",
+      level: input.level,
+      variantCount: input.variantCount,
+      sourceVideo: { ...input.sourceVideo, r2Key },
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      error: null,
+      confirmedAt: null,
+    });
+    await audit(uid, "batch_created", `Lotto ${batchRef.id} (${input.variantCount} varianti, livello ${input.level}).`);
+
+    return {
+      batchId: batchRef.id,
+      r2Key,
+      uploadUrl,
+      expiresIn: LIMITS.uploadUrlTtlSeconds,
+    };
+  },
+);
+
+export const beginGeneration = onCall(
+  {
+    region: REGION,
+    memory: "256MiB",
+    timeoutSeconds: 120,
+    secrets: [R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, TASKS_SECRET],
+  },
+  async (request) => {
+    const uid = requireUid(request);
+    const { batchId } = z.object({ batchId: z.string().min(1) }).parse(request.data);
+    const batch = await assertOwnedBatch(uid, batchId);
+    await assertQuota(uid, Number(batch.get("variantCount")));
+
+    if (!(await objectExists(batch.get("sourceVideo.r2Key")))) {
+      throw new HttpsError("failed-precondition", "Il video non è ancora arrivato. Ricarica il file.");
+    }
+
+    // Reserve the quota in a transaction: two tabs cannot both use the last units.
+    await db.runTransaction(async (tx) => {
+      const fresh = await tx.get(batch.ref);
+      if (fresh.get("status") === "generating" || fresh.get("status") === "ready") {
+        throw new HttpsError("failed-precondition", "La generazione è già partita.");
+      }
+      const userRef = db.doc(`users/${uid}`);
+      const userSnap = await tx.get(userRef);
+      const usage = userSnap.get("usage") as { variantsGenerated: number; variantsLimit: number };
+      const needed = Number(fresh.get("variantCount"));
+      if (usage.variantsGenerated + needed > usage.variantsLimit) {
+        throw new HttpsError("resource-exhausted", "Quota mensile insufficiente per questo lotto.");
+      }
+      tx.update(userRef, {
+        "usage.variantsGenerated": usage.variantsGenerated + needed,
+        updatedAt: now(),
+      });
+      tx.update(batch.ref, { status: "queued", updatedAt: now(), error: null });
+    });
+
+    await audit(uid, "generation_started", `Generazione del lotto ${batchId}.`);
+    const queued = await enqueueRender(batchId, uid);
+    if (!queued) {
+      // Fallback declared in the README: render inline when Cloud Tasks is not configured.
+      await generateBatch(batchId, uid);
+    }
+    return { queued };
+  },
+);
+
+export const renderBatch = onRequest(
+  {
+    region: REGION,
+    memory: "4GiB",
+    cpu: 2,
+    timeoutSeconds: 1800,
+    secrets: [R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, TASKS_SECRET, IG_TOKEN_ENC_KEY],
+  },
+  async (request, response) => {
+    const secret = request.header("x-tasks-secret");
+    if (!secret || secret !== TASKS_SECRET.value()) {
+      response.status(401).json({ error: "unauthorized" });
+      return;
+    }
+    const body = z
+      .object({ batchId: z.string().min(1), uid: z.string().min(1) })
+      .safeParse(request.body);
+    if (!body.success) {
+      response.status(400).json({ error: "invalid_body" });
+      return;
+    }
+    try {
+      await generateBatch(body.data.batchId, body.data.uid);
+      response.status(200).json({ ok: true });
+    } catch (error) {
+      console.error("render_failed", { batchId: body.data.batchId, message: (error as Error).message });
+      response.status(500).json({ error: "render_failed" });
+    }
+  },
+);
+
+async function generateBatch(batchId: string, uid: string): Promise<void> {
+  const batchRef = db.doc(`batches/${batchId}`);
+  const batchSnap = await batchRef.get();
+  if (!batchSnap.exists) throw new Error(`Batch ${batchId} does not exist`);
+  if (batchSnap.get("ownerUid") !== uid) throw new Error("Owner mismatch");
+  if (batchSnap.get("status") === "ready") return;
+
+  await batchRef.update({ status: "generating", updatedAt: now() });
+
+  const source = batchSnap.get("sourceVideo") as { r2Key: string; mime: string };
+  const level = batchSnap.get("level") as Level;
+  const count = Number(batchSnap.get("variantCount"));
+  const seed = String(batchSnap.get("seed") ?? batchId);
+
+  try {
+    await withTempDir(async (dir) => {
+      const inputPath = `${dir}/source`;
+      await downloadToFile(source.r2Key, inputPath);
+      const probe = await probeVideo(inputPath);
+      if (probe.duration > LIMITS.maxDurationSeconds + 0.5) {
+        throw new Error(`Video troppo lungo: ${probe.duration.toFixed(1)} s (max ${LIMITS.maxDurationSeconds}).`);
+      }
+      if (!probe.width || !probe.height) throw new Error("Video illeggibile o codec non supportato.");
+
+      const frame = targetFrame(probe.width, probe.height);
+      const variantsRef = batchRef.collection("variants");
+      const jobs = Array.from({ length: count }, (_, index) => index);
+      const concurrency = 2;
+      let cursor = 0;
+
+      const worker = async (): Promise<void> => {
+        while (cursor < jobs.length) {
+          const index = jobs[cursor];
+          cursor += 1;
+          const variantRef = variantsRef.doc(`v${index}`);
+          const existing = await variantRef.get();
+          if (existing.exists && existing.get("status") === "ready") continue;
+
+          const params = generateVariantParams(seed, level, index);
+          const variantKey = `variants/${uid}/${batchId}/v${index}.mp4`;
+          const thumbKey = `variants/${uid}/${batchId}/v${index}.jpg`;
+
+          await variantRef.set(
+            {
+              ownerUid: uid,
+              batchId,
+              index,
+              params,
+              r2Key: null,
+              thumbKey: null,
+              status: "rendering",
+              caption: "",
+              selected: false,
+              durationSeconds: null,
+              sizeBytes: null,
+              error: null,
+              createdAt: now(),
+            },
+            { merge: true },
+          );
+
+          try {
+            const outputPath = `${dir}/v${index}.mp4`;
+            const size = await renderVariant({
+              inputPath,
+              outputPath,
+              params,
+              target: frame,
+              hasAudio: probe.hasAudio,
+              durationSeconds: probe.duration,
+            });
+            await renderThumbnail(outputPath, `${dir}/v${index}.jpg`, Math.min(1.5, probe.duration / 3));
+            await uploadFile(variantKey, outputPath, "video/mp4");
+            await uploadFile(thumbKey, `${dir}/v${index}.jpg`, "image/jpeg");
+            await variantRef.update({
+              r2Key: variantKey,
+              thumbKey,
+              status: "ready",
+              sizeBytes: size,
+              durationSeconds: probe.duration,
+              error: null,
+            });
+          } catch (error) {
+            await variantRef.update({
+              status: "failed",
+              error: (error as Error).message.slice(0, 400),
+            });
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: concurrency }, worker));
+
+      const rendered = await variantsRef.where("status", "==", "ready").count().get();
+      if (rendered.data().count === 0) {
+        await batchRef.update({ status: "failed", error: "Nessuna variante generata. Controlla il video.", updatedAt: now() });
+        return;
+      }
+      await batchRef.update({ status: "ready", updatedAt: now(), error: null });
+    });
+  } catch (error) {
+    const message = (error as Error).message.slice(0, 400);
+    await batchRef.update({ status: "failed", error: message, updatedAt: now() });
+    const count = Number(batchSnap.get("variantCount"));
+    // Give the reserved quota back when nothing was produced.
+    await incrementUsage(uid, -count).catch(() => undefined);
+    throw error;
+  }
+}
+
+export const getPreviewUrls = onCall(
+  { region: REGION, secrets: [R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY] },
+  async (request) => {
+    const uid = requireUid(request);
+    const { batchId } = z.object({ batchId: z.string().min(1) }).parse(request.data);
+    await assertOwnedBatch(uid, batchId);
+    const variants = await db.collection(`batches/${batchId}/variants`).get();
+    const entries = await Promise.all(
+      variants.docs.map(async (doc) => {
+        const videoKey = doc.get("r2Key") as string | null;
+        const thumbKey = doc.get("thumbKey") as string | null;
+        return [
+          doc.id,
+          {
+            videoUrl: videoKey ? await presignGet(videoKey, LIMITS.signedPreviewTtlSeconds) : null,
+            thumbUrl: thumbKey ? await presignGet(thumbKey, LIMITS.signedPreviewTtlSeconds) : null,
+          },
+        ] as const;
+      }),
+    );
+    return { urls: Object.fromEntries(entries), expiresIn: LIMITS.signedPreviewTtlSeconds };
+  },
+);
+
+export const confirmSchedule = onCall(
+  { region: REGION, memory: "512MiB", secrets: [IG_TOKEN_ENC_KEY], timeoutSeconds: 60 },
+  async (request) => {
+    const uid = requireUid(request);
+    await enforceRateLimit(uid, "confirmSchedule", 30, 3600);
+    const input = confirmScheduleSchema.parse(request.data);
+    await assertActivePlan(uid);
+
+    const batchSnap = await assertOwnedBatch(uid, input.batchId);
+    if (["failed", "uploading", "queued", "generating"].includes(String(batchSnap.get("status")))) {
+      throw new HttpsError("failed-precondition", "Il lotto non è pronto per la programmazione.");
+    }
+
+    const igSnap = await db.doc(`igAccounts/${uid}`).get();
+    if (!igSnap.exists) throw new HttpsError("failed-precondition", "Collega un account Instagram Business o Creator.");
+    if (isTokenExpired(String(igSnap.get("expiresAt")), 0)) {
+      throw new HttpsError("failed-precondition", "Il token Instagram è scaduto: ricollega l'account.");
+    }
+
+    const slots = validateSlots(input.posts.map((post) => post.scheduledAt));
+    if (!slots.ok) throw new HttpsError("invalid-argument", slots.errors.join(" "));
+
+    const variantIds = new Set<string>();
+    for (const post of input.posts) variantIds.add(post.variantId);
+    if (variantIds.size !== input.posts.length) {
+      throw new HttpsError("invalid-argument", "Una variante compare due volte.");
+    }
+
+    const variantsSnap = await db.collection(`batches/${input.batchId}/variants`).get();
+    const readyById = new Map(
+      variantsSnap.docs.map((doc) => [doc.id, { status: doc.get("status"), index: Number(doc.get("index")) }]),
+    );
+    for (const post of input.posts) {
+      const variant = readyById.get(post.variantId);
+      if (!variant) throw new HttpsError("invalid-argument", "Variante inesistente nel lotto.");
+      if (variant.status !== "ready") throw new HttpsError("failed-precondition", "Una variante non è ancora pronta.");
+    }
+
+    const existing = await db
+      .collection("scheduledPosts")
+      .where("batchId", "==", input.batchId)
+      .where("status", "in", ["scheduled", "publishing", "published"])
+      .get();
+    if (!existing.empty) {
+      throw new HttpsError("failed-precondition", "Questo lotto ha già post programmati o pubblicati.");
+    }
+
+    const confirmedAt = now();
+    await db.runTransaction(async (tx) => {
+      for (const post of input.posts) {
+        const ref = db.collection("scheduledPosts").doc();
+        const variant = readyById.get(post.variantId);
+        tx.set(ref, {
+          ownerUid: uid,
+          batchId: input.batchId,
+          variantId: post.variantId,
+          variantIndex: variant?.index ?? 0,
+          caption: post.caption,
+          scheduledAt: post.scheduledAt,
+          status: "scheduled",
+          igCreationId: null,
+          igMediaId: null,
+          attempts: 0,
+          lastError: null,
+          confirmedAt,
+          publishedAt: null,
+          createdAt: confirmedAt,
+        });
+      }
+      tx.update(batchSnap.ref, { status: "scheduled", confirmedAt, updatedAt: confirmedAt });
+    });
+
+    await audit(uid, "schedule_confirmed", `Lotto ${input.batchId}: ${input.posts.length} post confermati.`);
+    return { confirmedAt, posts: input.posts.length };
+  },
+);
+
+export const cancelBatchSchedule = onCall({ region: REGION }, async (request) => {
+  const uid = requireUid(request);
+  const { batchId } = z.object({ batchId: z.string().min(1) }).parse(request.data);
+  await assertOwnedBatch(uid, batchId);
+
+  const posts = await db
+    .collection("scheduledPosts")
+    .where("batchId", "==", batchId)
+    .where("status", "==", "scheduled")
+    .get();
+
+  const batch = db.doc(`batches/${batchId}`);
+  let cancelled = 0;
+  for (const post of posts.docs) {
+    const claimed = await db.runTransaction(async (tx) => {
+      const fresh = await tx.get(post.ref);
+      if (fresh.get("status") !== "scheduled") return false;
+      tx.update(post.ref, { status: "cancelled", lastError: "Annullato dall'utente." });
+      return true;
+    });
+    if (claimed) cancelled += 1;
+  }
+  if (cancelled > 0) {
+    await batch.update({ status: "ready", updatedAt: now() });
+    await audit(uid, "schedule_confirmed", `Programmazione annullata per il lotto ${batchId}.`);
+  }
+  return { cancelled };
+});
+
+export const suggestSlots = onCall({ region: REGION }, async (request) => {
+  const uid = requireUid(request);
+  const { count, start } = z
+    .object({ count: z.number().int().min(1).max(10), start: z.string().datetime().optional() })
+    .parse(request.data);
+  await getProfile(uid);
+  return {
+    slots: buildSlots({
+      start: start ? new Date(start) : new Date(Date.now() + 60 * 60_000),
+      count,
+    }).map((date) => date.toISOString()),
+  };
+});
+

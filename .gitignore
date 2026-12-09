@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+lib/
+.env
+.env.local
+.env.*.local
+*.log
+.firebase/
+.firebaserc.local
+.DS_Store
+coverage/
+.wrangler/
+apps/web/dist/
+functions/lib/
+packages/shared/dist/

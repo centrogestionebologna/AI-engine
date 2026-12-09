@@ -1,0 +1,33 @@
+{
+  "name": "reel-trial-saas",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "SaaS: one uploaded video -> up to 10 Instagram trial Reels, scheduled with one confirmation.",
+  "workspaces": [
+    "apps/web",
+    "packages/shared",
+    "functions"
+  ],
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "dev": "npm run build -w @app/shared && npm run dev -w @app/web",
+    "build": "npm run build -w @app/shared && npm run build -w @app/web",
+    "preview": "npm run preview -w @app/web",
+    "typecheck": "npm run build -w @app/shared && npm run typecheck -w @app/web && npm run typecheck -w @app/functions",
+    "lint": "eslint .",
+    "test": "npm run test -w @app/shared",
+    "test:rules": "npx --yes firebase-tools@13 emulators:exec --only firestore --project demo-rules \"vitest run --root infra\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.13.0",
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^10.14.1",
+    "eslint": "^9.13.0",
+    "typescript": "^5.6.3",
+    "typescript-eslint": "^8.12.2",
+    "vitest": "^2.1.4"
+  }
+}

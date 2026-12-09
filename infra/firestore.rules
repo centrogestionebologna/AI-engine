@@ -1,0 +1,92 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function onlyChanged(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    function batchOwner(batchId) {
+      return signedIn()
+        && get(/databases/$(database)/documents/batches/$(batchId)).data.ownerUid == request.auth.uid;
+    }
+
+    // Profile. Status, subscription and usage are backend-only.
+    match /users/{uid} {
+      allow get, list: if isSelf(uid);
+      allow create, delete: if false;
+      allow update: if isSelf(uid)
+        && onlyChanged(['displayName', 'marketingOptIn'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 60;
+    }
+
+    // Public view of the linked account: username, avatar, status, expiry.
+    match /igAccounts/{uid} {
+      allow get: if isSelf(uid);
+      allow list, create, update, delete: if false;
+    }
+
+    // Encrypted Instagram token. Backend only: no client read, no client write.
+    match /igTokenSecrets/{uid} {
+      allow read, write: if false;
+    }
+
+    match /batches/{batchId} {
+      allow get, list: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create, update, delete: if false;
+
+      match /variants/{variantId} {
+        allow get, list: if batchOwner(batchId);
+        allow update: if batchOwner(batchId)
+          && onlyChanged(['caption', 'selected'])
+          && request.resource.data.caption is string
+          && request.resource.data.caption.size() <= 2200
+          && request.resource.data.selected is bool;
+        allow create, delete: if false;
+      }
+    }
+
+    // Queue. Created and changed only by the backend (Admin SDK bypasses rules).
+    match /scheduledPosts/{postId} {
+      allow get, list: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /metrics/{postId} {
+      function postOwner() {
+        return signedIn()
+          && get(/databases/$(database)/documents/scheduledPosts/$(postId)).data.ownerUid == request.auth.uid;
+      }
+      allow get, list: if postOwner();
+      allow create, update, delete: if false;
+
+      match /snapshots/{snapshotId} {
+        allow get, list: if postOwner();
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /auditLogs/{logId} {
+      allow get, list: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Counters used for rate limiting are private to the backend.
+    match /_rateLimits/{docId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

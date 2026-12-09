@@ -1,0 +1,12 @@
+{
+  "rules": [
+    {
+      "action": "rate_limiting",
+      "description": "Protect the API and the auth endpoints from bursts.",
+      "characteristics": ["ip.src", "cf.colo.id"],
+      "requests_per_period": 120,
+      "period": 60,
+      "mitigation_timeout": 60
+    }
+  ]
+}

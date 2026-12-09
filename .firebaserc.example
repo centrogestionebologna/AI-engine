@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "reel-trial-staging",
+    "production": "reel-trial-prod"
+  }
+}

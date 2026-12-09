@@ -1,0 +1,10 @@
+# Cloudflare Pages configuration reference.
+# The deploy workflow passes the real project name from GitHub variables.
+# Public variables are set in the Pages dashboard, not in this file.
+name = "reel-trial-web"
+pages_build_output_dir = "apps/web/dist"
+compatibility_date = "2026-11-01"
+
+[vars]
+# R2 bucket bindings are only needed if you add the signed-URL proxy Worker.
+# R2_PUBLIC_BASE_URL = "https://media.example.com"
