@@ -1,0 +1,14 @@
+{
+  // Configurazione per Cloudflare Workers Builds (sito statico).
+  // Senza questo file "wrangler deploy" gira nella radice del monorepo,
+  // non sa quale progetto scegliere e si ferma con:
+  // "The Cloudflare application detection logic has been run in the root of a workspace".
+  // Il nome deve essere uguale a quello del Worker nel pannello Cloudflare.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "reel-trial-web",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./apps/web/dist",
+    "not_found_handling": "single-page-application"
+  }
+}
