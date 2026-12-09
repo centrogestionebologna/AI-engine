@@ -106,8 +106,8 @@ export function AppShell() {
 
   return (
     <div className="min-h-dvh bg-bg">
-      <div className="mx-auto flex w-full max-w-[1400px]">
-        <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-line bg-bg lg:block">
+      <div className="mx-auto flex w-full max-w-screen-2xl">
+        <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 border-r border-line bg-bg lg:block 2xl:w-72">
           {sidebar}
         </aside>
 
@@ -130,7 +130,7 @@ export function AppShell() {
             </div>
           </header>
 
-          <main id="contenuto" className="px-4 py-6 lg:px-8 lg:py-10">
+          <main id="contenuto" className="px-4 py-6 sm:px-6 lg:px-8 lg:py-10 2xl:px-12">
             <Outlet />
           </main>
         </div>

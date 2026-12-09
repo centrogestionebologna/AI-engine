@@ -329,7 +329,7 @@ export function PipelineMapPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="eyebrow">Motore</p>
-          <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">Mappa del processo di produzione</h1>
+          <h1 className="mt-1 text-2xl font-semibold sm:text-3xl lg:text-4xl">Mappa del processo di produzione</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted">
             Ogni elemento che tocca un contenuto, dal file che scegli al numero che torna indietro. Strumento personale:
             nessun accesso richiesto, nessuna pagina pubblica.
@@ -401,7 +401,7 @@ export function PipelineMapPage() {
                     {stage.nodes.length} {stage.nodes.length === 1 ? "elemento" : "elementi"}
                   </Badge>
                 </div>
-                <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
+                <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                   {stage.nodes.map((node) => (
                     <article key={node.name} className="rounded-xl border border-line bg-bg p-4">
                       <div className="flex items-start justify-between gap-2">
