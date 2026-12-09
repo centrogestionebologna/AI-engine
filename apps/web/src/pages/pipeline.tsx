@@ -331,9 +331,31 @@ export function PipelineMapPage() {
           <p className="eyebrow">Motore</p>
           <h1 className="mt-1 text-2xl font-semibold sm:text-3xl lg:text-4xl">Mappa del processo di produzione</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted">
-            Ogni elemento che tocca un contenuto, dal file che scegli al numero che torna indietro. Strumento personale:
-            nessun accesso richiesto, nessuna pagina pubblica.
+            Come uno Zap: connette più AI e servizi in sequenza per trasformare un video sorgente in un prodotto finale.
+            Strumento personale: nessun accesso richiesto, nessuna pagina pubblica.
           </p>
+
+          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { label: "Trigger", title: "Video sorgente", detail: "File caricato, metadati, durata", icon: "▶" },
+              { label: "AI", title: "Analisi e varianti", detail: "LLM + render FFmpeg", icon: "✦" },
+              { label: "Servizi", title: "Archivio e coda", detail: "Storage, database, scheduler", icon: "⚙" },
+              { label: "Output", title: "Reel + metriche", detail: "Instagram e analisi", icon: "↗" },
+            ].map((step, index) => (
+              <div key={step.label} className="relative">
+                <div className="card p-4">
+                  <p className="eyebrow">{step.label}</p>
+                  <p className="mt-1 text-lg font-semibold">{step.icon} {step.title}</p>
+                  <p className="mt-1 text-xs text-muted">{step.detail}</p>
+                </div>
+                {index < 3 ? (
+                  <div className="hidden items-center justify-center lg:absolute lg:-right-3 lg:top-1/2 lg:flex lg:-translate-y-1/2">
+                    <span className="text-xl text-muted">→</span>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
         </div>
         <Link to="/app/lotti/nuovo" className={buttonClasses("accent", "md")}>
           <Film className="h-4 w-4" /> Nuovo lotto

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CircleAlert, ExternalLink } from "lucide-react";
-import { isFirebaseConfigured } from "../lib/config";
+import { isFirebaseConfigured, firebaseConfig } from "../lib/config";
 import { useAuth } from "../lib/auth";
 import { getFirebaseAuth } from "../lib/firebase";
 import { adminApi } from "../lib/admin-api";
@@ -75,6 +75,9 @@ export function SetupPage() {
           <Alert tone="warn" title="Firebase non è configurato">
             Imposta le variabili VITE_FIREBASE_* e ricostruisci la webapp. Finché mancano, i dati non si possono leggere
             né scrivere.
+            <p className="mt-2 text-[11px]">
+              Mancano: {[!firebaseConfig.apiKey && "VITE_FIREBASE_API_KEY", !firebaseConfig.authDomain && "VITE_FIREBASE_AUTH_DOMAIN", !firebaseConfig.projectId && "VITE_FIREBASE_PROJECT_ID", !firebaseConfig.appId && "VITE_FIREBASE_APP_ID"].filter(Boolean).join(", ") || "nessuna (controlla il build)"}.
+            </p>
           </Alert>
         )}
 
