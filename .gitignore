@@ -1,7 +1,4 @@
 node_modules/
-dist/
-build/
-lib/
 .env
 .env.local
 .env.*.local
@@ -11,6 +8,11 @@ lib/
 .DS_Store
 coverage/
 .wrangler/
-apps/web/dist/
-functions/lib/
-packages/shared/dist/
+
+# Build output. Ancore i percorsi: una regola "lib/" o "dist/" senza "/" iniziale
+# nasconde anche il codice sorgente in apps/web/src/lib e functions/src/lib.
+/dist/
+/build/
+/apps/web/dist/
+/functions/lib/
+/packages/shared/dist/

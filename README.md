@@ -110,6 +110,19 @@ Se `VITE_API_BASE_URL` è vuoto, la webapp usa le Cloud Functions Firebase. Per 
 
 I valori sensibili vanno nelle Environment Variables di Render. Non committarli.
 
+### Dove incollare le chiavi (senza file nel repository)
+
+Non creare un file con le chiavi nel repository. Anche un repository privato può essere copiato o condiviso,
+e GitHub cancella le chiavi che trova in chiaro. Usa i pannelli di ogni servizio:
+
+| Chiave | Dove va |
+| --- | --- |
+| `VITE_FIREBASE_*`, `VITE_API_BASE_URL`, `VITE_TURNSTILE_SITE_KEY` | GitHub → Settings → Secrets and variables → Actions (Variables). La GitHub Action le passa alla build. Oppure Cloudflare Pages → Settings → Environment variables |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | GitHub → Secrets and variables → Actions (Secrets) |
+| `FIREBASE_SERVICE_ACCOUNT_JSON`, `STORAGE_*`, `IG_*`, `TICK_SECRET`, `APP_URL` | Render → il tuo servizio → Environment |
+
+Il file `apps/web/.env` serve solo in locale: è escluso da Git.
+
 ---
 
 ## 5. Setup gratuito
