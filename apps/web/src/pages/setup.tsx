@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { CircleAlert, ExternalLink, ShieldCheck } from "lucide-react";
+import { CircleAlert, ExternalLink } from "lucide-react";
 import { isFirebaseConfigured } from "../lib/config";
 import { useAuth } from "../lib/auth";
 import { getFirebaseAuth } from "../lib/firebase";
@@ -54,10 +54,10 @@ export function SetupPage() {
       <div className="mx-auto max-w-3xl space-y-6">
         <div>
           <p className="eyebrow">Configurazione</p>
-          <h1 className="mt-2 text-3xl font-semibold">Porta il progetto online, senza carta</h1>
+          <h1 className="mt-2 text-3xl font-semibold">Configurazione del motore</h1>
           <p className="mt-3 text-sm text-muted">
-            La webapp è gratuita. Lo stack usa Firebase Spark (login e database), un server Node su Render (funzioni e
-            FFmpeg) e Supabase Storage (video). Nessun servizio chiede una carta.
+            Lo stack usa Firebase Spark (sessione automatica e database), un server Node su Render (funzioni e FFmpeg)
+            e Supabase Storage (video). Nessun servizio chiede una carta.
           </p>
         </div>
 
@@ -73,8 +73,8 @@ export function SetupPage() {
           </Alert>
         ) : (
           <Alert tone="warn" title="Firebase non è configurato">
-            Imposta le variabili VITE_FIREBASE_* e ricostruisci la webapp. Finché mancano, registrazione e accesso
-            restano disattivati.
+            Imposta le variabili VITE_FIREBASE_* e ricostruisci la webapp. Finché mancano, i dati non si possono leggere
+            né scrivere.
           </Alert>
         )}
 
@@ -82,7 +82,7 @@ export function SetupPage() {
           <h2 className="text-sm font-semibold">1. Firebase Spark (login e database)</h2>
           <ol className="mt-3 list-decimal space-y-1.5 pl-4 text-xs text-muted">
             <li>Crea un progetto su console.firebase.google.com. Tieni il piano Spark: non serve una carta.</li>
-            <li>Abilita Authentication: Email/Password e Google. Aggiungi il dominio della webapp e localhost.</li>
+            <li>Abilita Authentication e attiva il metodo <strong>Anonimo</strong>: la sessione parte da sola, senza login.</li>
             <li>Crea Firestore in modalità produzione e pubblica le regole del repository.</li>
             <li>Genera una chiave del service account e incollala in FIREBASE_SERVICE_ACCOUNT_JSON su Render.</li>
           </ol>
@@ -158,9 +158,9 @@ export function SetupPage() {
           ) : (
             <p className="mt-3 text-xs text-muted">Accedi con l'email configurata per attivare il ruolo.</p>
           )}
-          <div className="mt-3 flex items-center gap-1.5 text-xs text-muted">
-            <ShieldCheck className="h-3.5 w-3.5" /> Ogni azione admin è registrata in auditLogs.
-          </div>
+          <p className="mt-3 text-xs text-muted">
+            L'account admin resta utile solo per le impostazioni del motore e del playbook.
+          </p>
         </Card>
 
         <Card className="p-5">
@@ -175,10 +175,10 @@ export function SetupPage() {
 
         <div className="flex flex-wrap gap-2">
           <Link to="/" className={buttonClasses("primary", "md")}>
-            Torna alla home
+            Torna alla mappa
           </Link>
-          <Link to="/legal/privacy" className={buttonClasses("outline", "md")}>
-            Privacy policy
+          <Link to="/app" className={buttonClasses("outline", "md")}>
+            I tuoi lotti
           </Link>
           <a
             href="https://render.com/docs/docker"

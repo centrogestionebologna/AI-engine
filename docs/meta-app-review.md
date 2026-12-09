@@ -33,13 +33,13 @@ Sostituire `[DOMINIO]` con il dominio di produzione.
 
 | Campo Meta | Valore |
 | --- | --- |
-| Privacy Policy URL | `https://[DOMINIO]/legal/privacy` |
-| Terms of Service URL | `https://[DOMINIO]/legal/termini` |
-| Data Deletion Instructions URL | `https://[DOMINIO]/legal/data-deletion` |
-| Deauthorize / Data deletion callback | non implementato: la cancellazione avviene dalle impostazioni o via email |
+| Privacy Policy URL | non piu presente: le pagine legali sono state rimosse, lo strumento e personale |
+| Terms of Service URL | non piu presente |
+| Data Deletion Instructions URL | `https://[DOMINIO]/app/impostazioni` |
+| Deauthorize / Data deletion callback | non implementato: la cancellazione avviene dalle impostazioni |
 
-La pagina `/legal/data-deletion` descrive la cancellazione self-service (Impostazioni → Cancella account) e la
-richiesta via email. Non serve un webhook se la piattaforma accetta le istruzioni come URL.
+La pagina `/app/impostazioni` offre la cancellazione self-service (Cancella account). Non serve un webhook se la
+piattaforma accetta le istruzioni come URL.
 
 ## Video dimostrativo (TODO)
 
@@ -57,7 +57,7 @@ Caricare il video su YouTube non elencato e inserire il link nella submission.
 
 ## Screenshot utili
 
-- Landing con la dropzone.
+- Mappa del motore e nuovo lotto con la dropzone.
 - Griglia varianti con parametri.
 - Modale di conferma con slot e didascalie.
 - Impostazioni con account collegato.
@@ -65,12 +65,12 @@ Caricare il video su YouTube non elencato e inserire il link nella submission.
 
 ## Checklist prima della submission
 
-- [ ] Dominio HTTPS pubblico, senza login per le pagine legali.
+- [ ] Dominio HTTPS raggiungibile, senza pagine di login.
 - [ ] App Check e Turnstile attivi.
 - [ ] Verifica server-side del token Turnstile (`/siteverify`) abilitata.
 - [ ] Nessun pagamento richiesto: l'app è gratuita e non usa Stripe.
 - [ ] `PUBLIC_MEDIA_BASE_URL` raggiungibile da Meta (URL firmati a breve scadenza).
 - [ ] Prova completa su account Instagram Business di test.
-- [ ] Termini con disclaimer su nessuna garanzia di audience e nessuna conversione automatica.
+- [ ] Nota su nessuna garanzia di audience e nessuna conversione automatica (testo nella mappa del motore).
 - [ ] Video dimostrativo caricato.
 - [ ] Email di supporto reale al posto di `[EMAIL_SUPPORTO]`.

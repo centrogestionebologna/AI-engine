@@ -1,24 +1,6 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
-import {
-  createUserWithEmailAndPassword,
-  GoogleAuthProvider,
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-  updateProfile,
-  type User,
-} from "firebase/auth";
-import { httpsCallable } from "firebase/functions";
-import { getFirebaseAuth, getFns } from "./firebase";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { onAuthStateChanged, signInAnonymously, type User } from "firebase/auth";
+import { getFirebaseAuth } from "./firebase";
 import { isFirebaseConfigured } from "./config";
 
 export interface AuthUser {
@@ -31,10 +13,6 @@ interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
   configured: boolean;
-  signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string, displayName: string) => Promise<void>;
-  signInWithGoogle: () => Promise<void>;
-  signOutUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -43,18 +21,14 @@ function toAuthUser(user: User): AuthUser {
   return {
     uid: user.uid,
     email: user.email ?? "",
-    displayName: user.displayName || user.email?.split("@")[0] || "Creator",
+    displayName: user.displayName || user.email?.split("@")[0] || "tu",
   };
 }
 
-function assertConfigured(): void {
-  if (!isFirebaseConfigured) {
-    throw new Error(
-      "Firebase non è configurato. Imposta le variabili VITE_FIREBASE_* prima di accedere. Vedi la pagina /setup.",
-    );
-  }
-}
-
+/**
+ * Nessun accesso richiesto: se Firebase è configurato, l'app apre da sola una
+ * sessione anonima. I dati restano legati a quella sessione tecnica.
+ */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(isFirebaseConfigured);
@@ -64,62 +38,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
-    return onAuthStateChanged(getFirebaseAuth(), (firebaseUser) => {
-      setUser(firebaseUser ? toAuthUser(firebaseUser) : null);
-      setLoading(false);
+
+    const auth = getFirebaseAuth();
+    let cancelled = false;
+
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      if (cancelled) return;
+      if (firebaseUser) {
+        setUser(toAuthUser(firebaseUser));
+        setLoading(false);
+        return;
+      }
+      signInAnonymously(auth).catch((error: unknown) => {
+        console.warn("anonymous sign-in failed", error);
+        if (!cancelled) setLoading(false);
+      });
     });
-  }, []);
 
-  const ensureProfile = useCallback(async () => {
-    try {
-      await httpsCallable(getFns(), "ensureProfile")({});
-    } catch (error) {
-      console.warn("ensureProfile failed", error);
-    }
-  }, []);
-
-  const signIn = useCallback(
-    async (email: string, password: string) => {
-      assertConfigured();
-      await signInWithEmailAndPassword(getFirebaseAuth(), email, password);
-      await ensureProfile();
-    },
-    [ensureProfile],
-  );
-
-  const signUp = useCallback(
-    async (email: string, password: string, displayName: string) => {
-      assertConfigured();
-      const credential = await createUserWithEmailAndPassword(getFirebaseAuth(), email, password);
-      await updateProfile(credential.user, { displayName });
-      await ensureProfile();
-      setUser(toAuthUser(credential.user));
-    },
-    [ensureProfile],
-  );
-
-  const signInWithGoogle = useCallback(async () => {
-    assertConfigured();
-    await signInWithPopup(getFirebaseAuth(), new GoogleAuthProvider());
-    await ensureProfile();
-  }, [ensureProfile]);
-
-  const signOutUser = useCallback(async () => {
-    assertConfigured();
-    await signOut(getFirebaseAuth());
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({
-      user,
-      loading,
-      configured: isFirebaseConfigured,
-      signIn,
-      signUp,
-      signInWithGoogle,
-      signOutUser,
-    }),
-    [user, loading, signIn, signUp, signInWithGoogle, signOutUser],
+    () => ({ user, loading, configured: isFirebaseConfigured }),
+    [user, loading],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

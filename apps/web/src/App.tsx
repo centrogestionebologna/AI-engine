@@ -1,11 +1,6 @@
 import { Route, Routes } from "react-router-dom";
-import { PublicLayout } from "./components/public-layout";
 import { AppShell } from "./components/app-shell";
-import { RequireAdmin, RequireAuth } from "./components/guard";
-import { LandingPage } from "./pages/landing";
-import { FaqPage } from "./pages/faq";
-import { LoginPage, RegisterPage } from "./pages/auth-pages";
-import { DataDeletionPage, PrivacyPage, TermsPage } from "./pages/legal";
+import { PipelineMapPage } from "./pages/pipeline";
 import { DashboardPage } from "./pages/dashboard";
 import { NewBatchPage } from "./pages/new-batch";
 import { BatchDetailPage } from "./pages/batch-detail";
@@ -22,46 +17,21 @@ import { NotFoundPage } from "./pages/not-found";
 export function App() {
   return (
     <Routes>
-      <Route element={<PublicLayout />}>
-        <Route index element={<LandingPage />} />
-        <Route path="/faq" element={<FaqPage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/registrati" element={<RegisterPage />} />
-        <Route path="/setup" element={<SetupPage />} />
-        <Route path="/legal/termini" element={<TermsPage />} />
-        <Route path="/legal/privacy" element={<PrivacyPage />} />
-        <Route path="/legal/data-deletion" element={<DataDeletionPage />} />
-      </Route>
+      <Route path="/" element={<AppShell />}>
+        <Route index element={<PipelineMapPage />} />
+        <Route path="app" element={<DashboardPage />} />
+        <Route path="app/lotti/nuovo" element={<NewBatchPage />} />
+        <Route path="app/lotti/:id" element={<BatchDetailPage />} />
+        <Route path="app/analisi" element={<AnalyticsPage />} />
+        <Route path="app/studio" element={<StudioPage />} />
+        <Route path="app/impostazioni" element={<SettingsPage />} />
+        <Route path="app/configurazione" element={<SetupPage />} />
 
-      <Route
-        path="/app"
-        element={
-          <RequireAuth>
-            <AppShell />
-          </RequireAuth>
-        }
-      >
-        <Route index element={<DashboardPage />} />
-        <Route path="lotti/nuovo" element={<NewBatchPage />} />
-        <Route path="lotti/:id" element={<BatchDetailPage />} />
-        <Route path="analisi" element={<AnalyticsPage />} />
-        <Route path="studio" element={<StudioPage />} />
-        <Route path="impostazioni" element={<SettingsPage />} />
-      </Route>
-
-      <Route
-        path="/admin"
-        element={
-          <RequireAuth>
-            <RequireAdmin>
-              <AdminLayout />
-            </RequireAdmin>
-          </RequireAuth>
-        }
-      >
-        <Route index element={<AdminOverviewPage />} />
-        <Route path="motore" element={<AdminEnginePage />} />
-        <Route path="playbook" element={<AdminPlaybookPage />} />
+        <Route path="admin" element={<AdminLayout />}>
+          <Route index element={<AdminOverviewPage />} />
+          <Route path="motore" element={<AdminEnginePage />} />
+          <Route path="playbook" element={<AdminPlaybookPage />} />
+        </Route>
       </Route>
 
       <Route path="*" element={<NotFoundPage />} />

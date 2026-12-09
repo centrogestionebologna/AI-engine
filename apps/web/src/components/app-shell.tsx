@@ -1,38 +1,53 @@
 import { useState } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { BarChart3, LayoutGrid, Lightbulb, LogOut, Menu, Plus, Settings, Shield, X } from "lucide-react";
-import { appName } from "../lib/config";
-import { useAuth } from "../lib/auth";
-import { useIsAdmin } from "../lib/queries";
-import { cn, initials } from "../lib/utils";
+import { Link, NavLink, Outlet } from "react-router-dom";
+import {
+  BarChart3,
+  BookOpen,
+  LayoutGrid,
+  Lightbulb,
+  ListTree,
+  Menu,
+  Plus,
+  Settings,
+  SlidersHorizontal,
+  Wrench,
+  X,
+} from "lucide-react";
+import { appName, apiBaseUrl, isFirebaseConfigured } from "../lib/config";
+import { cn } from "../lib/utils";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
 
 import { buttonClasses } from "./ui";
 
 const navItems = [
-  { to: "/app", label: "Dashboard", icon: LayoutGrid, end: true },
+  { to: "/", label: "Mappa del motore", icon: ListTree, end: true },
+  { to: "/app", label: "Lotti", icon: LayoutGrid, end: true },
   { to: "/app/lotti/nuovo", label: "Nuovo lotto", icon: Plus },
   { to: "/app/analisi", label: "Analisi", icon: BarChart3 },
   { to: "/app/studio", label: "Studio", icon: Lightbulb },
-  { to: "/app/impostazioni", label: "Impostazioni", icon: Settings },
 ];
 
-export function AppShell() {
-  const { user, signOutUser } = useAuth();
-  const { data: isAdmin } = useIsAdmin();
-  const [open, setOpen] = useState(false);
-  const navigate = useNavigate();
+const toolItems = [
+  { to: "/admin/motore", label: "Motore e soglie", icon: SlidersHorizontal },
+  { to: "/admin/playbook", label: "Playbook", icon: BookOpen },
+  { to: "/app/impostazioni", label: "Instagram", icon: Settings },
+  { to: "/app/configurazione", label: "Configurazione", icon: Wrench },
+];
 
-  const handleSignOut = async () => {
-    await signOutUser();
-    navigate("/");
-  };
+const linkClass = ({ isActive }: { isActive: boolean }) =>
+  cn(
+    "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium text-muted transition-colors hover:bg-elevated hover:text-fg",
+    isActive && "bg-surface text-fg shadow-soft",
+  );
+
+export function AppShell() {
+  const [open, setOpen] = useState(false);
 
   const sidebar = (
     <div className="flex h-full flex-col gap-6 p-4">
       <div className="flex items-center justify-between">
-        <Logo to="/app" />
+        <Logo to="/" />
         <button
           type="button"
           className="rounded-lg p-2 text-muted hover:bg-elevated lg:hidden"
@@ -43,42 +58,32 @@ export function AppShell() {
         </button>
       </div>
 
-      <nav className="flex flex-col gap-1" aria-label="Sezioni della app">
+      <nav className="flex flex-col gap-1" aria-label="Sezioni del motore">
         {navItems.map((item) => {
           const Icon = item.icon;
           return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              onClick={() => setOpen(false)}
-              className={({ isActive }) =>
-                cn(
-                  "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium text-muted transition-colors hover:bg-elevated hover:text-fg",
-                  isActive && "bg-surface text-fg shadow-soft",
-                )
-              }
-            >
+            <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setOpen(false)} className={linkClass}>
               <Icon className="h-4 w-4" />
               {item.label}
             </NavLink>
           );
         })}
-        {isAdmin ? (
-          <NavLink
-            to="/admin"
-            onClick={() => setOpen(false)}
-            className={({ isActive }) =>
-              cn(
-                "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium text-muted transition-colors hover:bg-elevated hover:text-fg",
-                isActive && "bg-surface text-fg shadow-soft",
-              )
-            }
-          >
-            <Shield className="h-4 w-4" /> Admin
-          </NavLink>
-        ) : null}
       </nav>
+
+      <div>
+        <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Strumenti</p>
+        <nav className="flex flex-col gap-1" aria-label="Strumenti">
+          {toolItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink key={item.to} to={item.to} onClick={() => setOpen(false)} className={linkClass}>
+                <Icon className="h-4 w-4" />
+                {item.label}
+              </NavLink>
+            );
+          })}
+        </nav>
+      </div>
 
       <div className="mt-auto space-y-3">
         <Link
@@ -89,27 +94,11 @@ export function AppShell() {
           <Plus className="h-4 w-4" /> Nuovo lotto
         </Link>
 
-        <p className="rounded-xl border border-line bg-surface px-3 py-2 text-[11px] text-muted">
-          Accesso gratuito · nessun pagamento
-        </p>
-
-        <div className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold">
-            {initials(user?.displayName ?? "C")}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-medium">{user?.displayName}</p>
-            <p className="truncate text-[11px] text-muted">{user?.email}</p>
-          </div>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="rounded-lg p-1.5 text-muted hover:bg-elevated hover:text-fg"
-            aria-label="Esci dall'account"
-            title="Esci"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
+        <div className="rounded-xl border border-line bg-surface px-3 py-2 text-[11px] text-muted">
+          <p className="font-medium text-fg">Uso personale</p>
+          <p className="mt-0.5">Nessun accesso richiesto.</p>
+          <p className="mt-1">Firebase: {isFirebaseConfigured ? "pronto" : "da configurare"}</p>
+          <p className="truncate">Backend: {apiBaseUrl ? "collegato" : "da impostare"}</p>
         </div>
       </div>
     </div>
@@ -132,7 +121,7 @@ export function AppShell() {
             >
               <Menu className="h-4 w-4" />
             </button>
-            <p className="hidden text-sm text-muted lg:block">{appName} · area riservata</p>
+            <p className="hidden text-sm text-muted lg:block">{appName} · motore personale</p>
             <div className="flex items-center gap-2">
               <ThemeToggle />
               <Link to="/app/lotti/nuovo" className={buttonClasses("primary", "sm", "lg:hidden")}>

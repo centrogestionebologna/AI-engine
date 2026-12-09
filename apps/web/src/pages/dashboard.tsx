@@ -1,13 +1,11 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, BarChart3, Clock3, Film, Instagram, Plus, Send } from "lucide-react";
-import { useAuth } from "../lib/auth";
 import { useAllPosts, useBatches, useIgAccount } from "../lib/queries";
 import { formatDateTime, formatDuration } from "../lib/utils";
 import { BatchStatusBadge } from "../components/status-badge";
 import { Alert, Badge, Card, Skeleton, buttonClasses } from "../components/ui";
 
 export function DashboardPage() {
-  const { user } = useAuth();
   const { data: batches, isLoading } = useBatches();
   const { data: posts } = useAllPosts();
   const { data: igAccount } = useIgAccount();
@@ -25,8 +23,8 @@ export function DashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="eyebrow">Dashboard</p>
-          <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">Ciao, {user?.displayName?.split(" ")[0] ?? "creator"}</h1>
+          <p className="eyebrow">Lotti</p>
+          <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">I tuoi lotti</h1>
           <p className="mt-1 text-sm text-muted">Un video girato, fino a 10 varianti, una sola conferma.</p>
         </div>
         <Link to="/app/lotti/nuovo" className={buttonClasses("accent", "md")}>

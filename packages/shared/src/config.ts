@@ -2,7 +2,7 @@
  * Product name and brand strings are placeholders on purpose.
  * Change them here (or set VITE_APP_NAME) — nothing else hardcodes the name.
  */
-export const APP_NAME_PLACEHOLDER = "[NOME_APP]";
+export const APP_NAME_PLACEHOLDER = "AI-engine";
 
 export function resolveAppName(value?: string | null): string {
   const trimmed = (value ?? "").trim();

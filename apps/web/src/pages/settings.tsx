@@ -1,16 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  Database,
-  Download,
-  Instagram,
-  LogOut,
-  RefreshCcw,
-  ShieldCheck,
-  Trash2,
-} from "lucide-react";
+import { AlertTriangle, Database, Download, Instagram, RefreshCcw, ShieldCheck, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useIgAccount, useProfile } from "../lib/queries";
@@ -20,7 +11,7 @@ import { Modal } from "../components/ui/modal";
 import { useToast } from "../components/ui/toast";
 
 export function SettingsPage() {
-  const { user, signOutUser } = useAuth();
+  const { user } = useAuth();
   const { refetch: refetchProfile } = useProfile();
   const { data: igAccount, refetch: refetchIg } = useIgAccount();
   const [params] = useSearchParams();
@@ -58,8 +49,10 @@ export function SettingsPage() {
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <p className="eyebrow">Impostazioni</p>
-        <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">Account e Instagram</h1>
-        <p className="mt-1 text-sm text-muted">{user?.email}</p>
+        <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">Instagram e dati</h1>
+        <p className="mt-1 text-sm text-muted">
+          {user?.email || "Sessione automatica, nessun accesso richiesto"}
+        </p>
       </div>
 
       <Card>
@@ -159,22 +152,6 @@ export function SettingsPage() {
             </Button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
-            <div>
-              <p className="font-medium">Esci</p>
-              <p className="text-xs text-muted">I dati restano, la sessione si chiude.</p>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                void signOutUser().then(() => navigate("/"));
-              }}
-            >
-              <LogOut className="h-3.5 w-3.5" /> Esci
-            </Button>
-          </div>
-
           <div className="rounded-xl border border-danger/40 bg-danger/5 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -204,8 +181,8 @@ export function SettingsPage() {
           <li>· Originali e varianti non selezionate si eliminano dopo 14 giorni.</li>
         </ul>
         <p className="mt-3">
-          Leggi la <a className="underline underline-offset-2" href="/legal/privacy">privacy policy</a> e i{" "}
-          <a className="underline underline-offset-2" href="/legal/termini">termini</a>.
+          Cancellazione e export restano disponibili qui sopra. Server e chiavi si impostano nella{" "}
+          <a className="underline underline-offset-2" href="/app/configurazione">configurazione</a>.
         </p>
       </div>
 
