@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, Info } from "lucide-react";
 import {
@@ -11,11 +11,9 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { clearPendingVideo, getPendingVideo } from "../lib/pending";
-import { useAuth } from "../lib/auth";
-import { useProfile } from "../lib/queries";
 import { cn, errorMessage } from "../lib/utils";
 import { VideoDropzone, type SelectedVideo } from "../components/video-dropzone";
-import { Alert, Button, Card, Field, Input, Progress } from "../components/ui";
+import { Button, Card, Field, Input, Progress } from "../components/ui";
 import { useToast } from "../components/ui/toast";
 
 const counts = [3, 5, 10] as const;
@@ -33,15 +31,6 @@ export function NewBatchPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const { user } = useAuth();
-  const { data: profile } = useProfile();
-
-  const remaining = useMemo(() => {
-    if (!profile) return LIMITS.defaultMonthlyVariants;
-    return Math.max(profile.usage.variantsLimit - profile.usage.variantsGenerated, 0);
-  }, [profile]);
-
-  const tooMany = variantCount > remaining;
   const busy = progress !== null;
 
   const submit = async () => {
@@ -68,10 +57,6 @@ export function NewBatchPage() {
       setError(parsed.error.issues[0]?.message ?? "Controlla i dati del lotto.");
       return;
     }
-    if (tooMany) {
-      setError("La quota del piano non basta per questo numero di varianti.");
-      return;
-    }
     setProgress(0);
     try {
       const batchId = await api.createBatch(
@@ -80,7 +65,6 @@ export function NewBatchPage() {
       );
       clearPendingVideo();
       await queryClient.invalidateQueries({ queryKey: ["batches"] });
-      await queryClient.invalidateQueries({ queryKey: ["profile"] });
       toast.push({ title: "Lotto creato", description: "Le varianti si stanno generando.", tone: "success" });
       navigate(`/app/lotti/${batchId}`);
     } catch (caught) {
@@ -99,12 +83,6 @@ export function NewBatchPage() {
           prima della conferma finale.
         </p>
       </div>
-
-      {!user ? null : tooMany ? (
-        <Alert tone="warn" title="Quota insufficiente">
-          Hai {remaining} varianti disponibili questo mese. Riduci il numero o passa a un piano superiore.
-        </Alert>
-      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
         <Card className="space-y-5 p-5">
@@ -187,7 +165,7 @@ export function NewBatchPage() {
               </span>
             </div>
             <p className="mt-2 text-xs text-muted">
-              Massimo {LIMITS.maxVariantsPerBatch} per lotto. Restano {remaining} varianti nel piano.
+              Massimo {LIMITS.maxVariantsPerBatch} varianti per lotto.
             </p>
           </div>
 

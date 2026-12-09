@@ -19,7 +19,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/batches/$(batchId)).data.ownerUid == request.auth.uid;
     }
 
-    // Profile. Status, subscription and usage are backend-only.
+    // Profile. The app is free: no subscription, no quota, no payment data.
     match /users/{uid} {
       allow get, list: if isSelf(uid);
       allow create, delete: if false;
@@ -77,6 +77,82 @@ service cloud.firestore {
 
     match /auditLogs/{logId} {
       allow get, list: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Engine settings are readable by signed-in users, writable only by the backend (admin role).
+    match /engineSettings/{docId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if false;
+    }
+
+    // Playbook and format library: shared knowledge base, admin writes from the backend.
+    match /playbookRules/{ruleId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if false;
+    }
+
+    match /formatLibrary/{formatId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if false;
+    }
+
+    // Studio page profile: private to the owner, written by the backend.
+    match /pageProfiles/{pageId} {
+      allow get, list: if signedIn() && resource.data.ownerUid == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // Competitor pool. Global profiles are admin-only and never exposed to users.
+    match /competitors/{competitorId} {
+      allow get, list: if signedIn() && resource.data.scope == "user:" + request.auth.uid;
+      allow create, update, delete: if false;
+
+      match /posts/{postId} {
+        allow get, list: if signedIn()
+          && get(/databases/$(database)/documents/competitors/$(competitorId)).data.scope == "user:" + request.auth.uid;
+        allow create, update, delete: if false;
+      }
+
+      match /snapshots/{snapshotId} {
+        allow get, list: if signedIn()
+          && get(/databases/$(database)/documents/competitors/$(competitorId)).data.scope == "user:" + request.auth.uid;
+        allow create, update, delete: if false;
+      }
+    }
+
+    // Aggregated trend data: readable by signed-in users, written by the backend only.
+    match /trendProfiles/{niche}/{isoWeek} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if false;
+    }
+
+    match /trendNotes/{noteId} {
+      allow get, list: if signedIn() && resource.data.status == "approved";
+      allow create, update, delete: if false;
+    }
+
+    match /eventCalendar/{eventId} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if false;
+    }
+
+    // Engine estimates: personal ones for the owner, niche/global aggregates for everyone signed in.
+    match /engineStats/{scope} {
+      function readableScope() {
+        return isSelf(scope) || scope == "_niche" || scope == "_global";
+      }
+      allow get, list: if signedIn() && readableScope();
+      allow create, update, delete: if false;
+
+      match /factors/{factorId} {
+        allow get, list: if signedIn() && readableScope();
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /optOutRequests/{requestId} {
+      allow get, list: if signedIn() && resource.data.requesterUid == request.auth.uid;
       allow create, update, delete: if false;
     }
 

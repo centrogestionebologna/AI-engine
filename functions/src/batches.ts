@@ -11,23 +11,20 @@ import type { Level } from "@app/shared";
 import {
   REGION,
   IG_TOKEN_ENC_KEY,
-  R2_ACCESS_KEY_ID,
-  R2_SECRET_ACCESS_KEY,
+  STORAGE_ACCESS_KEY_ID,
+  STORAGE_SECRET_ACCESS_KEY,
   TASKS_SECRET,
 } from "./lib/env.js";
 import {
   assertOwnedBatch,
-  assertQuota,
   audit,
   db,
   enforceRateLimit,
   getProfile,
-  incrementUsage,
   now,
   requireUid,
-  assertActivePlan,
 } from "./lib/admin.js";
-import { downloadToFile, objectExists, presignGet, presignPut, uploadFile } from "./lib/r2.js";
+import { downloadToFile, objectExists, presignGet, presignPut, uploadFile } from "./lib/storage.js";
 import { isTokenExpired } from "./lib/instagram.js";
 import { enqueueRender } from "./lib/tasks.js";
 import { probeVideo, renderThumbnail, renderVariant, targetFrame, withTempDir } from "./lib/render.js";
@@ -47,12 +44,11 @@ const createBatchInput = z.object({
 });
 
 export const createBatch = onCall(
-  { region: REGION, memory: "256MiB", secrets: [R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY], timeoutSeconds: 60 },
+  { region: REGION, memory: "256MiB", secrets: [STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY], timeoutSeconds: 60 },
   async (request) => {
     const uid = requireUid(request);
     await enforceRateLimit(uid, "createBatch", 20, 3600);
     const input = createBatchInput.parse(request.data);
-    await assertQuota(uid, input.variantCount);
 
     const batchRef = db.collection("batches").doc();
     const ext = input.sourceVideo.mime === "video/quicktime" ? "mov" : "mp4";
@@ -71,6 +67,9 @@ export const createBatch = onCall(
       updatedAt: timestamp,
       error: null,
       confirmedAt: null,
+      // New batches use genome engine v2. Batches without this field stay on v1.
+      engineVersion: 2,
+      plan: null,
     });
     await audit(uid, "batch_created", `Lotto ${batchRef.id} (${input.variantCount} varianti, livello ${input.level}).`);
 
@@ -88,43 +87,38 @@ export const beginGeneration = onCall(
     region: REGION,
     memory: "256MiB",
     timeoutSeconds: 120,
-    secrets: [R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, TASKS_SECRET],
+    secrets: [STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY, TASKS_SECRET],
   },
   async (request) => {
     const uid = requireUid(request);
     const { batchId } = z.object({ batchId: z.string().min(1) }).parse(request.data);
     const batch = await assertOwnedBatch(uid, batchId);
-    await assertQuota(uid, Number(batch.get("variantCount")));
 
     if (!(await objectExists(batch.get("sourceVideo.r2Key")))) {
       throw new HttpsError("failed-precondition", "Il video non è ancora arrivato. Ricarica il file.");
     }
 
-    // Reserve the quota in a transaction: two tabs cannot both use the last units.
+    // Claim the batch in a transaction: two tabs cannot start it twice.
     await db.runTransaction(async (tx) => {
       const fresh = await tx.get(batch.ref);
-      if (fresh.get("status") === "generating" || fresh.get("status") === "ready") {
+      if (["queued", "generating", "ready"].includes(String(fresh.get("status")))) {
         throw new HttpsError("failed-precondition", "La generazione è già partita.");
       }
-      const userRef = db.doc(`users/${uid}`);
-      const userSnap = await tx.get(userRef);
-      const usage = userSnap.get("usage") as { variantsGenerated: number; variantsLimit: number };
-      const needed = Number(fresh.get("variantCount"));
-      if (usage.variantsGenerated + needed > usage.variantsLimit) {
-        throw new HttpsError("resource-exhausted", "Quota mensile insufficiente per questo lotto.");
-      }
-      tx.update(userRef, {
-        "usage.variantsGenerated": usage.variantsGenerated + needed,
-        updatedAt: now(),
-      });
       tx.update(batch.ref, { status: "queued", updatedAt: now(), error: null });
     });
 
     await audit(uid, "generation_started", `Generazione del lotto ${batchId}.`);
     const queued = await enqueueRender(batchId, uid);
     if (!queued) {
-      // Fallback declared in the README: render inline when Cloud Tasks is not configured.
-      await generateBatch(batchId, uid);
+      // On the free server the response returns at once and rendering continues in the
+      // background. Cloud Functions keep the await so the instance stays alive.
+      if (process.env.SERVER_RUNTIME === "1") {
+        void generateBatch(batchId, uid).catch((error: unknown) => {
+          console.error("render_failed", { batchId, message: (error as Error).message });
+        });
+      } else {
+        await generateBatch(batchId, uid);
+      }
     }
     return { queued };
   },
@@ -136,7 +130,7 @@ export const renderBatch = onRequest(
     memory: "4GiB",
     cpu: 2,
     timeoutSeconds: 1800,
-    secrets: [R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, TASKS_SECRET, IG_TOKEN_ENC_KEY],
+    secrets: [STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY, TASKS_SECRET, IG_TOKEN_ENC_KEY],
   },
   async (request, response) => {
     const secret = request.header("x-tasks-secret");
@@ -188,7 +182,7 @@ async function generateBatch(batchId: string, uid: string): Promise<void> {
       const frame = targetFrame(probe.width, probe.height);
       const variantsRef = batchRef.collection("variants");
       const jobs = Array.from({ length: count }, (_, index) => index);
-      const concurrency = 2;
+      const concurrency = Math.max(1, Number(process.env.RENDER_CONCURRENCY ?? 2));
       let cursor = 0;
 
       const worker = async (): Promise<void> => {
@@ -264,15 +258,12 @@ async function generateBatch(batchId: string, uid: string): Promise<void> {
   } catch (error) {
     const message = (error as Error).message.slice(0, 400);
     await batchRef.update({ status: "failed", error: message, updatedAt: now() });
-    const count = Number(batchSnap.get("variantCount"));
-    // Give the reserved quota back when nothing was produced.
-    await incrementUsage(uid, -count).catch(() => undefined);
     throw error;
   }
 }
 
 export const getPreviewUrls = onCall(
-  { region: REGION, secrets: [R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY] },
+  { region: REGION, secrets: [STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY] },
   async (request) => {
     const uid = requireUid(request);
     const { batchId } = z.object({ batchId: z.string().min(1) }).parse(request.data);
@@ -301,7 +292,6 @@ export const confirmSchedule = onCall(
     const uid = requireUid(request);
     await enforceRateLimit(uid, "confirmSchedule", 30, 3600);
     const input = confirmScheduleSchema.parse(request.data);
-    await assertActivePlan(uid);
 
     const batchSnap = await assertOwnedBatch(uid, input.batchId);
     if (["failed", "uploading", "queued", "generating"].includes(String(batchSnap.get("status")))) {

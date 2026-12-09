@@ -36,9 +36,6 @@ async function seed(): Promise<void> {
       email: "alice@example.com",
       displayName: "Alice",
       createdAt: new Date().toISOString(),
-      stripeCustomerId: null,
-      subscription: { status: "active", plan: "pro", currentPeriodEnd: null },
-      usage: { periodStart: new Date().toISOString(), variantsGenerated: 0, variantsLimit: 450 },
     });
     await setDoc(doc(db, "batches", "b1"), {
       ownerUid: ALICE,
@@ -96,6 +93,18 @@ async function seed(): Promise<void> {
       createdAt: new Date().toISOString(),
     });
     await setDoc(doc(db, "igAccounts", ALICE), { username: "alice" });
+    await setDoc(doc(db, "pageProfiles", ALICE), {
+      ownerUid: ALICE,
+      niche: "cucina casalinga",
+      status: "ready",
+      pillars: ["ricette veloci"],
+    });
+    await setDoc(doc(db, "playbookRules", "A1"), { title: "Regola", statement: "Testo", status: "attiva" });
+    await setDoc(doc(db, "engineSettings", "main"), { explorationShare: 0.3 });
+    await setDoc(doc(db, "competitors", "global1"), { igUsername: "altro", scope: "global", status: "active" });
+    await setDoc(doc(db, "competitors", "mine1"), { igUsername: "mio", scope: `user:${ALICE}`, status: "active" });
+    await setDoc(doc(db, "trendProfiles", "cucina", "2026-W50"), { confidence: 0.6 });
+    await setDoc(doc(db, "engineStats", ALICE, "factors", "opening_cold_open"), { mu: 0.1, precision: 2, n: 3 });
   });
 }
 
@@ -106,12 +115,12 @@ describe("users", () => {
     await assertFails(getDoc(doc(env.authenticatedContext(BOB).firestore(), "users", ALICE)));
   });
 
-  it("allows displayName but never subscription or usage", async () => {
+  it("allows displayName but never backend-only fields", async () => {
     await seed();
     const db = env.authenticatedContext(ALICE).firestore();
     await assertSucceeds(updateDoc(doc(db, "users", ALICE), { displayName: "Alice B." }));
-    await assertFails(updateDoc(doc(db, "users", ALICE), { subscription: { status: "active", plan: "studio" } }));
-    await assertFails(updateDoc(doc(db, "users", ALICE), { usage: { variantsGenerated: 0, variantsLimit: 9999 } }));
+    await assertFails(updateDoc(doc(db, "users", ALICE), { createdAt: "2020-01-01T00:00:00.000Z" }));
+    await assertFails(updateDoc(doc(db, "users", ALICE), { email: "other@example.com" }));
     await assertFails(setDoc(doc(db, "users", BOB), { email: "bob@example.com" }));
   });
 });
@@ -188,5 +197,47 @@ describe("queue and metrics", () => {
     await seed();
     await assertFails(getDoc(doc(env.authenticatedContext(ALICE).firestore(), "igTokenSecrets", ALICE)));
     await assertFails(setDoc(doc(env.authenticatedContext(ALICE).firestore(), "igTokenSecrets", ALICE), { accessTokenEnc: "x" }));
+  });
+});
+
+describe("engine and studio", () => {
+  it("lets users read settings and playbook, never write them", async () => {
+    await seed();
+    const db = env.authenticatedContext(ALICE).firestore();
+    await assertSucceeds(getDoc(doc(db, "engineSettings", "main")));
+    await assertSucceeds(getDoc(doc(db, "playbookRules", "A1")));
+    await assertFails(setDoc(doc(db, "engineSettings", "main"), { explorationShare: 1 }));
+    await assertFails(setDoc(doc(db, "playbookRules", "A2"), { title: "x" }));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "playbookRules", "A1")));
+  });
+
+  it("keeps the page profile private to its owner", async () => {
+    await seed();
+    await assertSucceeds(getDoc(doc(env.authenticatedContext(ALICE).firestore(), "pageProfiles", ALICE)));
+    await assertFails(getDoc(doc(env.authenticatedContext(BOB).firestore(), "pageProfiles", ALICE)));
+    await assertFails(
+      setDoc(doc(env.authenticatedContext(ALICE).firestore(), "pageProfiles", ALICE), { niche: "diversa" }),
+    );
+  });
+
+  it("hides global competitors and shows only the user scope", async () => {
+    await seed();
+    const db = env.authenticatedContext(ALICE).firestore();
+    await assertSucceeds(getDoc(doc(db, "competitors", "mine1")));
+    await assertFails(getDoc(doc(db, "competitors", "global1")));
+    await assertFails(getDoc(doc(env.authenticatedContext(BOB).firestore(), "competitors", "mine1")));
+  });
+
+  it("shares aggregated trends and personal engine stats", async () => {
+    await seed();
+    await assertSucceeds(
+      getDoc(doc(env.authenticatedContext(BOB).firestore(), "trendProfiles", "cucina", "2026-W50")),
+    );
+    await assertSucceeds(
+      getDoc(doc(env.authenticatedContext(ALICE).firestore(), "engineStats", ALICE, "factors", "opening_cold_open")),
+    );
+    await assertFails(
+      getDoc(doc(env.authenticatedContext(BOB).firestore(), "engineStats", ALICE, "factors", "opening_cold_open")),
+    );
   });
 });

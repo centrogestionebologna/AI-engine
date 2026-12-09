@@ -1,0 +1,10 @@
+node_modules
+**/node_modules
+apps/web/dist
+functions/lib
+packages/shared/dist
+.git
+.github
+.env
+*.log
+preview-*.png

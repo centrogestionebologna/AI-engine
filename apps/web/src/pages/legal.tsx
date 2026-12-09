@@ -64,7 +64,8 @@ export function TermsPage() {
       <h2>1. Oggetto e limiti del servizio</h2>
       <p>
         Il servizio accetta esclusivamente file video caricati direttamente dall'utente (MP4 o MOV, durata massima{" "}
-        {LIMITS.maxDurationSeconds} secondi, dimensione massima 200 MB). Non è previsto alcun download da piattaforme
+        {LIMITS.maxDurationSeconds} secondi, dimensione massima {Math.round(LIMITS.maxVideoBytes / (1024 * 1024))} MB).
+        Non è previsto alcun download da piattaforme
         terze e non esiste una funzione per incollare link.
       </p>
       <p>
@@ -90,15 +91,14 @@ export function TermsPage() {
         dal contenuto, dall'account e dalle regole di Instagram.
       </p>
 
-      <h2>4. Abbonamento e pagamenti</h2>
+      <h2>4. Servizio gratuito</h2>
       <p>
-        Non esiste un piano gratuito né una prova gratuita. La registrazione non dà accesso alla generazione o alla
-        pubblicazione: serve un abbonamento attivo. Il piano si rinnova ogni mese fino a disdetta dal portale clienti.
-        La quota varianti si azzera al rinnovo e non è rimborsabile a fine periodo.
+        L'uso dell'app è gratuito. Non ci sono abbonamenti, pagamenti, carte o prove a pagamento. Restano i limiti
+        tecnici indicati sopra e i limiti delle API di Instagram.
       </p>
       <p>
-        I pagamenti sono gestiti da Stripe. Non conserviamo i dati della carta. Le fatture sono disponibili nel
-        portale clienti.
+        Il servizio dipende da risorse con quota gratuita. Possiamo sospendere nuove elaborazioni se la quota viene
+        esaurita, senza addebiti per l'utente.
       </p>
 
       <h2>5. Obblighi dell'utente</h2>
@@ -111,27 +111,27 @@ export function TermsPage() {
 
       <h2>6. Sospensione</h2>
       <p>
-        Possiamo sospendere l'accesso in caso di abuso, richieste di piattaforme o obblighi di legge. In caso di
-        sospensione non dovuta a violazione, il periodo non usufruito viene rimborsato in modo proporzionale.
+        Possiamo sospendere l'accesso in caso di abuso, richieste di piattaforme o obblighi di legge. Non ci sono
+        importi da rimborsare perché il servizio è gratuito.
       </p>
 
       <h2>7. Disponibilità e manutenzione</h2>
       <p>
-        Il servizio dipende da fornitori terzi (Google Cloud, Cloudflare, Stripe, Meta). Non garantiamo un tempo di
+        Il servizio dipende da fornitori terzi (Google Cloud, Cloudflare, Meta). Non garantiamo un tempo di
         attività del 100%. Le modifiche alle API di Instagram possono richiedere aggiornamenti e pause brevi.
       </p>
 
       <h2>8. Responsabilità</h2>
       <p>
-        Nei limiti di legge, la responsabilità complessiva è limitata all'importo pagato nei 12 mesi precedenti. Non
-        rispondiamo di blocchi o penalizzazioni decise da Instagram o da altre piattaforme.
+        Nei limiti di legge, non rispondiamo di blocchi o penalizzazioni decise da Instagram o da altre piattaforme.
+        Il servizio è gratuito e non prevede rimborsi.
       </p>
 
       <h2>9. Recesso e cancellazione</h2>
       <p>
-        Puoi disdire in qualsiasi momento dal portale clienti e cancellare l'account dalle impostazioni. La
-        cancellazione rimuove dati Firestore, file R2 e token Instagram; le fatture restano conservate per obbligo di
-        legge. Vedi la pagina <Link to="/legal/data-deletion" className="underline underline-offset-2">Cancellazione dati</Link>.
+        Puoi cancellare l'account dalle impostazioni in qualsiasi momento. La cancellazione rimuove dati Firestore,
+        file su Supabase Storage e token Instagram. Vedi la pagina{" "}
+        <Link to="/legal/data-deletion" className="underline underline-offset-2">Cancellazione dati</Link>.
       </p>
 
       <h2>10. Legge applicabile</h2>
@@ -157,35 +157,34 @@ export function PrivacyPage() {
         <li><strong>Account:</strong> email, nome, ID utente Firebase, data di creazione.</li>
         <li><strong>Video:</strong> file originale, varianti generate, miniature e metadati tecnici (durata, risoluzione, dimensione).</li>
         <li><strong>Instagram:</strong> ID account, username, URL immagine profilo, permessi concessi, token di accesso cifrato e data di scadenza.</li>
-        <li><strong>Pagamenti:</strong> identificativo cliente Stripe e stato dell'abbonamento. I dati della carta restano a Stripe.</li>
         <li><strong>Uso:</strong> numero di varianti generate, log tecnici, azioni sensibili (conferma programmazione, cancellazione).</li>
       </ul>
 
       <h2>2. Finalità e basi giuridiche</h2>
       <p>
-        Trattiamo i dati per eseguire il contratto (generazione, pubblicazione, assistenza), per adempiere a obblighi
-        fiscali (fatturazione) e per legittimo interesse alla sicurezza del servizio (log, prevenzione abusi). Non
-        usiamo i video per addestrare modelli e non li cediamo a terzi per marketing.
+        Trattiamo i dati per erogare il servizio (generazione, pubblicazione, assistenza) e per legittimo interesse
+        alla sicurezza del servizio (log, prevenzione abusi). Non usiamo i video per addestrare modelli e non li
+        cediamo a terzi per marketing.
       </p>
 
       <h2>3. Fornitori</h2>
       <p>
-        Firebase / Google Cloud (autenticazione, database, funzioni), Cloudflare (hosting, R2, DNS, protezione),
-        Stripe (pagamenti) e Meta (pubblicazione su Instagram). I dati possono essere trattati anche fuori dall'UE,
+        Firebase / Google Cloud (autenticazione, database), Render (server), Supabase (archivio video), Cloudflare
+        (hosting, DNS, protezione) e Meta (pubblicazione su Instagram). I dati possono essere trattati anche fuori dall'UE,
         con le garanzie previste dai contratti dei fornitori (SCC).
       </p>
 
       <h2>4. Conservazione</h2>
       <p>
         Originali e varianti non selezionate: {LIMITS.retentionDays} giorni. Varianti pubblicate: fino alla
-        cancellazione dell'account o del lotto, per consentire analisi e download. Dati di fatturazione: 10 anni per
-        obbligo di legge. Token Instagram: fino alla disconnessione o alla cancellazione dell'account.
+        cancellazione dell'account o del lotto, per consentire analisi e download. Token Instagram: fino alla
+        disconnessione o alla cancellazione dell'account.
       </p>
 
       <h2>5. Sicurezza</h2>
       <p>
         Bucket privati, URL firmati a scadenza, token Instagram cifrati con AES-256-GCM lato backend, regole Firestore
-        che limitano ogni documento al proprietario, verifica delle firme dei webhook e validazione degli input.
+        che limitano ogni documento al proprietario e validazione degli input.
       </p>
 
       <h2>6. Diritti</h2>
@@ -223,9 +222,8 @@ export function DataDeletionPage() {
         <li>Scrivi <strong>ELIMINA</strong> per confermare.</li>
       </ol>
       <p>
-        L'operazione annulla l'abbonamento Stripe, elimina i documenti Firestore, rimuove i file video da Cloudflare
-        R2, cancella il token Instagram e l'utente Firebase. Le fatture già emesse restano conservate per obbligo di
-        legge, senza i contenuti video.
+        L'operazione elimina i documenti Firestore, rimuove i file video da Supabase Storage, cancella il token
+        Instagram e l'utente Firebase.
       </p>
 
       <h2>2. Via email</h2>
@@ -240,14 +238,12 @@ export function DataDeletionPage() {
         <li>Video originali, varianti, miniature e metadati dei lotti.</li>
         <li>Programmazioni, code di pubblicazione e snapshot delle metriche.</li>
         <li>Collegamento Instagram e token cifrato associato.</li>
-        <li>Abbonamento attivo (annullato su Stripe).</li>
       </ul>
 
       <h2>4. Cosa può restare</h2>
       <p>
         I Reel già pubblicati su Instagram restano sul tuo account: puoi rimuoverli dall'app Instagram. I registri
-        tecnici aggregati, senza identificativi, possono restare fino a 90 giorni per sicurezza. I dati fiscali restano
-        per il periodo previsto dalla legge.
+        tecnici aggregati, senza identificativi, possono restare fino a 90 giorni per sicurezza.
       </p>
 
       <h2>5. Se hai collegato l'app da Instagram</h2>

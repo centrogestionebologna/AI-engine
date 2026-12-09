@@ -68,7 +68,7 @@ Caricare il video su YouTube non elencato e inserire il link nella submission.
 - [ ] Dominio HTTPS pubblico, senza login per le pagine legali.
 - [ ] App Check e Turnstile attivi.
 - [ ] Verifica server-side del token Turnstile (`/siteverify`) abilitata.
-- [ ] Webhook Stripe configurato con la firma verificata.
+- [ ] Nessun pagamento richiesto: l'app è gratuita e non usa Stripe.
 - [ ] `PUBLIC_MEDIA_BASE_URL` raggiungibile da Meta (URL firmati a breve scadenza).
 - [ ] Prova completa su account Instagram Business di test.
 - [ ] Termini con disclaimer su nessuna garanzia di audience e nessuna conversione automatica.

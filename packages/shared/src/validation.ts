@@ -49,7 +49,7 @@ export const batchInputSchema = z.object({
     size: z
       .number()
       .int()
-      .max(LIMITS.maxVideoBytes, "Il file supera i 200 MB.")
+      .max(LIMITS.maxVideoBytes, `Il file supera i ${Math.round(LIMITS.maxVideoBytes / (1024 * 1024))} MB.`)
       .min(LIMITS.minVideoBytes, "Il file è troppo piccolo."),
     mime: z.enum(ALLOWED_VIDEO_MIME),
     r2Key: z.string().min(1),
@@ -113,7 +113,9 @@ export function validateVideoFile(file: VideoFileLike): string[] {
   const mimeOk = (ALLOWED_VIDEO_MIME as readonly string[]).includes(file.type);
 
   if (!extOk || !mimeOk) errors.push("Formato non supportato: carica un file MP4 o MOV.");
-  if (file.size > LIMITS.maxVideoBytes) errors.push("Il file supera i 200 MB.");
+  if (file.size > LIMITS.maxVideoBytes) {
+    errors.push(`Il file supera i ${Math.round(LIMITS.maxVideoBytes / (1024 * 1024))} MB.`);
+  }
   if (file.size < LIMITS.minVideoBytes) errors.push("Il file sembra vuoto o danneggiato.");
   return errors;
 }

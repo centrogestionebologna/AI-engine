@@ -1,18 +1,17 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { useState } from "react";
-import { appName, supportEmail } from "../lib/config";
+import { appName, isFirebaseConfigured, supportEmail } from "../lib/config";
 import { useAuth } from "../lib/auth";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
-import { DemoBanner } from "./demo-banner";
+
 import { buttonClasses } from "./ui";
 import { cn } from "../lib/utils";
 import { LEGAL_ENTITY, PRODUCT_RULES } from "@app/shared";
 
 const navItems = [
   { to: "/", label: "Come funziona" },
-  { to: "/prezzi", label: "Prezzi" },
   { to: "/faq", label: "FAQ" },
 ];
 
@@ -22,7 +21,12 @@ export function PublicLayout() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <DemoBanner />
+      {!isFirebaseConfigured ? (
+        <div className="border-b border-warn/40 bg-warn/10 px-4 py-2 text-xs text-fg">
+          <strong className="font-semibold">Configurazione richiesta.</strong> Il progetto Firebase non è impostato: le
+          aree riservate non funzionano. <Link to="/setup" className="underline underline-offset-2">Istruzioni</Link>
+        </div>
+      ) : null}
       <header className="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur">
         <div className="container-page flex h-16 items-center justify-between gap-4">
           <Logo />
@@ -132,7 +136,6 @@ export function PublicLayout() {
           </div>
           <div className="space-y-2 text-sm">
             <p className="eyebrow">Prodotto</p>
-            <Link to="/prezzi" className="block text-muted hover:text-fg">Prezzi</Link>
             <Link to="/faq" className="block text-muted hover:text-fg">Domande frequenti</Link>
             <Link to="/registrati" className="block text-muted hover:text-fg">Crea un account</Link>
             <Link to="/login" className="block text-muted hover:text-fg">Accedi</Link>

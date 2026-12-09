@@ -1,11 +1,10 @@
 import { onCall } from "firebase-functions/v2/https";
-import { LIMITS } from "@app/shared";
 import { REGION } from "./lib/env.js";
 import { db, now, requireUid } from "./lib/admin.js";
 
 /**
- * Creates the profile once, after the first sign-in. Status, subscription and
- * usage are written here only: Firestore rules block these fields for clients.
+ * Creates the profile once, after the first sign-in. The app is free: there is
+ * no subscription, no quota and no payment data.
  */
 export const ensureProfile = onCall({ region: REGION }, async (request) => {
   const uid = requireUid(request);
@@ -20,13 +19,6 @@ export const ensureProfile = onCall({ region: REGION }, async (request) => {
     email: String(token.email ?? ""),
     displayName: String(token.name ?? token.email ?? "Creator"),
     createdAt: timestamp,
-    stripeCustomerId: null,
-    subscription: { status: "none", plan: "none", currentPeriodEnd: null },
-    usage: {
-      periodStart: timestamp,
-      variantsGenerated: 0,
-      variantsLimit: LIMITS.defaultMonthlyVariants,
-    },
     updatedAt: timestamp,
   };
   await ref.set(profile);

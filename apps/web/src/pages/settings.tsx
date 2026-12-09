@@ -5,27 +5,23 @@ import {
   AlertTriangle,
   Database,
   Download,
-  ExternalLink,
   Instagram,
   LogOut,
   RefreshCcw,
   ShieldCheck,
-  Sparkles,
   Trash2,
 } from "lucide-react";
-import { PLANS, hasActiveSubscription, planById } from "@app/shared";
 import { api } from "../lib/api";
-import { isDemo } from "../lib/config";
 import { useAuth } from "../lib/auth";
 import { useIgAccount, useProfile } from "../lib/queries";
 import { errorMessage, formatDate, formatDateTime } from "../lib/utils";
-import { Alert, Badge, Button, Card, Input, Progress, Select, buttonClasses } from "../components/ui";
+import { Alert, Badge, Button, Card, Input } from "../components/ui";
 import { Modal } from "../components/ui/modal";
 import { useToast } from "../components/ui/toast";
 
 export function SettingsPage() {
   const { user, signOutUser } = useAuth();
-  const { data: profile, refetch: refetchProfile } = useProfile();
+  const { refetch: refetchProfile } = useProfile();
   const { data: igAccount, refetch: refetchIg } = useIgAccount();
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -36,7 +32,6 @@ export function SettingsPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteText, setDeleteText] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [planChoice, setPlanChoice] = useState("creator");
 
   useEffect(() => {
     const ig = params.get("ig");
@@ -44,11 +39,6 @@ export function SettingsPage() {
     if (ig === "error") toast.push({ title: "Collegamento Instagram non riuscito", tone: "error" });
     // Runs once on mount for the OAuth redirect.
   }, [params, toast]);
-
-  const plan = planById(profile?.subscription.plan ?? "none");
-  const active = hasActiveSubscription(profile);
-  const used = profile?.usage.variantsGenerated ?? 0;
-  const limit = profile?.usage.variantsLimit ?? 0;
 
   const run = async (key: string, action: () => Promise<void>, success?: string) => {
     setBusy(key);
@@ -68,7 +58,7 @@ export function SettingsPage() {
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <p className="eyebrow">Impostazioni</p>
-        <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">Account, Instagram e abbonamento</h1>
+        <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">Account e Instagram</h1>
         <p className="mt-1 text-sm text-muted">{user?.email}</p>
       </div>
 
@@ -141,87 +131,8 @@ export function SettingsPage() {
               >
                 <Instagram className="h-4 w-4" /> Collega Instagram
               </Button>
-              {isDemo ? <p className="text-xs text-muted">In demo viene collegato un account finto (@demo.creator).</p> : null}
             </>
           )}
-        </div>
-      </Card>
-
-      <Card>
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-semibold">
-              <Sparkles className="h-4 w-4" /> Abbonamento
-            </h2>
-            <p className="mt-1 text-xs text-muted">Stato, rinnovo e quota varianti.</p>
-          </div>
-          <Badge tone={active ? "success" : "warn"}>{active ? "Attivo" : "Non attivo"}</Badge>
-        </div>
-        <div className="space-y-4 p-5 text-sm">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <p className="text-xs text-muted">Piano</p>
-              <p className="font-medium">{plan?.name ?? "Nessun piano"}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">Rinnovo</p>
-              <p className="font-medium">{profile?.subscription.currentPeriodEnd ? formatDate(profile.subscription.currentPeriodEnd) : "—"}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">Quota</p>
-              <p className="font-medium">
-                {used} / {limit}
-              </p>
-            </div>
-          </div>
-          <Progress value={limit > 0 ? (used / limit) * 100 : 0} label="Quota varianti usata" />
-
-          {isDemo ? (
-            <div className="rounded-xl border border-line bg-elevated p-3">
-              <p className="text-xs font-medium">Demo: attiva un piano finto</p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Select value={planChoice} onChange={(event) => setPlanChoice(event.target.value)} className="max-w-[220px]">
-                  {PLANS.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name} · {item.priceEur} €/mese
-                    </option>
-                  ))}
-                </Select>
-                <Button
-                  size="sm"
-                  loading={busy === "demo-plan"}
-                  onClick={() =>
-                    void run("demo-plan", async () => {
-                      await api.checkout(planChoice as "creator" | "pro" | "studio");
-                    }, "Piano demo attivato")
-                  }
-                >
-                  Attiva
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void run("portal", () => api.openPortal())}
-              disabled={!profile?.stripeCustomerId}
-            >
-              <ExternalLink className="h-3.5 w-3.5" /> Portale clienti
-            </Button>
-            <button
-              type="button"
-              onClick={() => navigate("/prezzi")}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm text-muted hover:bg-elevated hover:text-fg"
-            >
-              Cambia piano
-            </button>
-          </div>
-          <p className="text-xs text-muted">
-            Nessun piano gratuito. La quota si azzera al rinnovo. La disdetta si gestisce dal portale clienti.
-          </p>
         </div>
       </Card>
 
@@ -271,7 +182,7 @@ export function SettingsPage() {
                   <AlertTriangle className="h-4 w-4" /> Cancella account
                 </p>
                 <p className="mt-1 text-xs text-muted">
-                  Rimuove video, varianti, programmazioni, token Instagram e abbonamento. Non si torna indietro.
+                  Rimuove video, varianti, programmazioni e token Instagram. Non si torna indietro.
                 </p>
               </div>
               <Button variant="danger" size="sm" onClick={() => setDeleteOpen(true)}>
@@ -363,7 +274,7 @@ export function SettingsPage() {
       >
         <div className="space-y-3 text-sm">
           <p className="text-muted">
-            Scriviamo "ELIMINA" per sicurezza. L'abbonamento Stripe viene annullato e il token Instagram rimosso.
+            Scriviamo "ELIMINA" per sicurezza. I file e il token Instagram vengono rimossi.
           </p>
           <Input
             aria-label="Scrivi ELIMINA per confermare"
@@ -374,16 +285,6 @@ export function SettingsPage() {
           <p className="text-[11px] text-muted">{formatDateTime(new Date().toISOString())}</p>
         </div>
       </Modal>
-
-      <div className="text-center">
-        <button
-          type="button"
-          onClick={() => navigate("/prezzi")}
-          className={buttonClasses("ghost", "sm")}
-        >
-          Vedi tutti i piani →
-        </button>
-      </div>
     </div>
   );
 }

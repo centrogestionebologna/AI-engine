@@ -24,8 +24,19 @@ export {
   refreshBatchMetrics,
 } from "./instagramHandlers.js";
 
-export { createCheckoutSession, createPortalSession, stripeWebhook } from "./billing.js";
-
 export { ensureProfile } from "./user.js";
+
+export {
+  adminGetOverview,
+  adminGetEngineSettings,
+  adminSaveEngineSettings,
+  adminSeedPlaybook,
+  adminUpsertPlaybookRule,
+  adminReviewPlaybookRule,
+  adminSetRole,
+  bootstrapAdmin,
+} from "./admin.js";
+
+export { savePageProfile, adminPageProfileStats } from "./studio.js";
 
 export { exportAccountData, deleteAccount, cleanupRetention, health } from "./account.js";

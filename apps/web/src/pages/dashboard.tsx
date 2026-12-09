@@ -1,24 +1,20 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, BarChart3, Clock3, Film, Instagram, Plus, Send } from "lucide-react";
-import { hasActiveSubscription } from "@app/shared";
 import { useAuth } from "../lib/auth";
-import { useAllPosts, useBatches, useIgAccount, useProfile } from "../lib/queries";
+import { useAllPosts, useBatches, useIgAccount } from "../lib/queries";
 import { formatDateTime, formatDuration } from "../lib/utils";
 import { BatchStatusBadge } from "../components/status-badge";
-import { Alert, Badge, Card, Progress, Skeleton, buttonClasses } from "../components/ui";
+import { Alert, Badge, Card, Skeleton, buttonClasses } from "../components/ui";
 
 export function DashboardPage() {
   const { user } = useAuth();
-  const { data: profile, isLoading: profileLoading } = useProfile();
   const { data: batches, isLoading } = useBatches();
   const { data: posts } = useAllPosts();
   const { data: igAccount } = useIgAccount();
 
   const published = (posts ?? []).filter((post) => post.status === "published").length;
   const scheduled = (posts ?? []).filter((post) => post.status === "scheduled").length;
-  const active = hasActiveSubscription(profile);
-  const usage = profile?.usage;
-  const percent = usage && usage.variantsLimit > 0 ? (usage.variantsGenerated / usage.variantsLimit) * 100 : 0;
+  const totalVariants = (batches ?? []).reduce((sum, batch) => sum + batch.variantCount, 0);
 
   const publishedByBatch = new Map<string, number>();
   for (const post of posts ?? []) {
@@ -37,20 +33,6 @@ export function DashboardPage() {
           <Plus className="h-4 w-4" /> Nuovo lotto
         </Link>
       </div>
-
-      {!profileLoading && !active ? (
-        <Alert
-          tone="warn"
-          title="Abbonamento non attivo"
-          action={
-            <Link to="/prezzi" className={buttonClasses("primary", "sm")}>
-              Attiva un piano
-            </Link>
-          }
-        >
-          Senza abbonamento non puoi generare varianti né pubblicare. La registrazione da sola non sblocca il servizio.
-        </Alert>
-      ) : null}
 
       {!igAccount ? (
         <Alert
@@ -80,11 +62,8 @@ export function DashboardPage() {
             <p className="text-xs font-medium text-muted">Varianti</p>
             <BarChart3 className="h-4 w-4 text-muted" />
           </div>
-          <p className="mt-2 text-2xl font-semibold">{usage?.variantsGenerated ?? 0}</p>
-          <div className="mt-2">
-            <Progress value={percent} label="Quota varianti usata" />
-          </div>
-          <p className="mt-1 text-xs text-muted">su {usage?.variantsLimit ?? 0} questo mese</p>
+          <p className="mt-2 text-2xl font-semibold">{totalVariants}</p>
+          <p className="mt-0.5 text-xs text-muted">in tutti i lotti</p>
         </Card>
         <Card className="p-4">
           <div className="flex items-center justify-between">

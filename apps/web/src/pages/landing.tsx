@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Clock, Download, EyeOff, ShieldCheck, Sparkles, Upload, Wand2 } from "lucide-react";
-import { LIMITS, PLANS, PRODUCT_RULES, planById } from "@app/shared";
+import { LIMITS, PRODUCT_RULES } from "@app/shared";
 import { useAuth } from "../lib/auth";
 import { setPendingVideo } from "../lib/pending";
-import { formatCompactNumber } from "@app/shared";
 import { DemoVariantsGrid } from "../components/demo-variants-grid";
 import { FaqList } from "../components/faq-list";
 import { VideoDropzone, type SelectedVideo } from "../components/video-dropzone";
@@ -48,8 +47,8 @@ const faqPreview = [
     question: "Quanto costa?",
     answer: (
       <p>
-        Solo abbonamento mensile, da {PLANS[0].priceEur} € al mese. Nessun piano gratuito e nessuna prova gratuita:
-        senza abbonamento attivo non si genera e non si pubblica.
+        Niente. L'app è gratuita e non chiede carta o abbonamento. Restano i limiti tecnici: massimo 10 varianti per
+        lotto, 1 invio all'ora e 10 ogni 24 ore.
       </p>
     ),
   },
@@ -109,13 +108,11 @@ export function LandingPage() {
               <button type="button" onClick={start} className={buttonClasses("accent", "lg")}>
                 Genera i miei 10 Reel <ArrowRight className="h-4 w-4" />
               </button>
-              <Link to="/prezzi" className={buttonClasses("outline", "lg")}>
-                Vedi i prezzi
-              </Link>
+              <a href="#come-funziona" className={buttonClasses("outline", "lg")}>
+                Come funziona
+              </a>
             </div>
-            <p className="mt-3 text-xs text-muted">
-              Nessun piano gratuito. L'abbonamento parte solo dopo la conferma del pagamento.
-            </p>
+            <p className="mt-3 text-xs text-muted">Accesso gratuito. Nessun pagamento e nessuna carta.</p>
           </div>
 
           <div id="carica" className="animate-fade-up">
@@ -155,7 +152,7 @@ export function LandingPage() {
                 </div>
                 <p className="text-[11px] text-muted">
                   Il selettore rapido arriva a 20, ma in questa versione il massimo per lotto è {LIMITS.maxVariantsPerBatch}.
-                  Il piano decide quante varianti al mese puoi generare.
+                  L'accesso è gratuito.
                 </p>
               </div>
 
@@ -163,7 +160,7 @@ export function LandingPage() {
                 Genera i miei {variantCount} Reel
               </Button>
               <p className="mt-2 text-center text-[11px] text-muted">
-                Dopo l'accesso vedi prezzi e attivi il piano. Poi riprendi con lo stesso file.
+                Dopo l'accesso riprendi con lo stesso file.
               </p>
 
               <div className="mt-5 rounded-xl border border-line bg-elevated p-3">
@@ -229,7 +226,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section className="border-y border-line bg-surface">
+      <section id="come-funziona" className="border-y border-line bg-surface">
         <div className="container-page py-16 lg:py-24">
           <div className="max-w-2xl">
             <p className="eyebrow">Come funziona</p>
@@ -275,7 +272,7 @@ export function LandingPage() {
             <p className="eyebrow">Regole del prodotto</p>
             <h2 className="mt-2 text-3xl font-semibold">Cosa non facciamo</h2>
             <p className="mt-3 text-sm text-muted">
-              Preferiamo essere chiari prima del pagamento. Queste regole sono nei Termini e non cambiano con il piano.
+              Preferiamo essere chiari fin dall'inizio. Queste regole sono nei Termini e valgono per tutti.
             </p>
             <div className="mt-6 rounded-2xl border border-line bg-surface p-5">
               <p className="text-sm font-medium">Testimonianze</p>
@@ -316,37 +313,27 @@ export function LandingPage() {
       </section>
 
       <section className="container-page py-16 lg:py-24">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="eyebrow">Prezzi</p>
-            <h2 className="mt-2 text-3xl font-semibold">Un piano, zero sorprese</h2>
-            <p className="mt-2 text-sm text-muted">Quota varianti mensile, azzerata al rinnovo. Nessun piano gratuito.</p>
-          </div>
-          <Link to="/prezzi" className="text-sm text-muted underline-offset-4 hover:text-fg hover:underline">
-            Confronta i piani →
-          </Link>
-        </div>
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
-          {PLANS.map((plan) => (
-            <Card key={plan.id} className={`p-6 ${plan.highlight ? "ring-2 ring-brand" : ""}`}>
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-semibold">{plan.name}</h3>
-                {plan.highlight ? <span className="rounded-full bg-brand px-2 py-0.5 text-[10px] font-semibold text-brand-fg">Consigliato</span> : null}
-              </div>
-              <p className="mt-3 text-3xl font-semibold">
-                {plan.priceEur} €<span className="text-sm font-normal text-muted">/mese</span>
+        <div className="rounded-3xl border border-line bg-surface p-8 sm:p-10">
+          <div className="grid gap-8 lg:grid-cols-[1fr_auto] lg:items-center">
+            <div>
+              <p className="eyebrow">Gratis</p>
+              <h2 className="mt-2 text-3xl font-semibold">Nessun pagamento. Nessuna carta.</h2>
+              <p className="mt-2 max-w-xl text-sm text-muted">
+                L'accesso è gratuito. Restano solo i limiti tecnici di Instagram e della piattaforma.
               </p>
-              <p className="mt-1 text-xs text-muted">{formatCompactNumber(plan.variantsLimit)} varianti al mese</p>
               <ul className="mt-4 space-y-1.5 text-sm text-muted">
-                {plan.features.map((feature) => (
-                  <li key={feature}>· {feature}</li>
-                ))}
+                <li>· Fino a {LIMITS.maxVariantsPerBatch} varianti per lotto.</li>
+                <li>· 1 invio all'ora e 10 ogni 24 ore per account.</li>
+                <li>· Nessun abbonamento, nessuna prova e nessun rinnovo.</li>
               </ul>
-              <Link to={`/prezzi?plan=${plan.id}`} className={buttonClasses(plan.highlight ? "primary" : "outline", "md", "mt-5 w-full")}>
-                Scegli {plan.name}
-              </Link>
-            </Card>
-          ))}
+            </div>
+            <Link
+              to={user ? "/app/lotti/nuovo" : "/registrati?next=upload"}
+              className={buttonClasses("primary", "lg")}
+            >
+              Inizia gratis <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -368,8 +355,4 @@ export function LandingPage() {
       </section>
     </>
   );
-}
-
-export function planLabel(planId: string): string {
-  return planById(planId)?.name ?? "Nessun piano";
 }

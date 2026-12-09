@@ -24,7 +24,6 @@ import {
   validateSlots,
 } from "@app/shared";
 import { api } from "../lib/api";
-import { isDemo } from "../lib/config";
 import { useBatch, useIgAccount, usePosts, usePreviewUrls, useSnapshots } from "../lib/queries";
 import { errorMessage, formatDateTime, formatDuration, minutesFromNow } from "../lib/utils";
 import { VariantCard } from "../components/variant-card";
@@ -339,7 +338,6 @@ export function BatchDetailPage() {
               <h2 className="text-base font-semibold">Coda di pubblicazione</h2>
               <p className="text-xs text-muted">
                 {publishedPosts.length} di {scheduledPosts.length} pubblicati come Reel di prova.
-                {isDemo ? " In demo gli invii sono accelerati." : ""}
               </p>
             </div>
             <div className="flex gap-2">

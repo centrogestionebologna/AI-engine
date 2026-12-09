@@ -119,7 +119,8 @@ export function VideoDropzone({
                 {reading ? "Leggo il video…" : "Trascina il tuo video o clicca per sceglierlo"}
               </p>
               <p className="mt-1 text-xs text-muted">
-                MP4 o MOV · massimo {LIMITS.maxDurationSeconds} secondi · fino a 200 MB · verticale consigliato
+                MP4 o MOV · massimo {LIMITS.maxDurationSeconds} secondi · fino a{" "}
+                {Math.round(LIMITS.maxVideoBytes / (1024 * 1024))} MB · verticale consigliato
               </p>
             </div>
             <Button

@@ -6,14 +6,10 @@ import "./index.css";
 import { App } from "./App";
 import { AuthProvider } from "./lib/auth";
 import { ToastProvider } from "./components/ui/toast";
-import { isDemo } from "./lib/config";
-import { startDemoEngine } from "./lib/demo";
 
 const storedTheme = localStorage.getItem("theme");
 if (storedTheme === "light") document.documentElement.classList.remove("dark");
 if (storedTheme === "dark") document.documentElement.classList.add("dark");
-
-if (isDemo) startDemoEngine();
 
 const queryClient = new QueryClient({
   defaultOptions: {

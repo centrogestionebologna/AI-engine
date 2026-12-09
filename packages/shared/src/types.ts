@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { LIMITS } from "./config.js";
+import { ExperimentPlanSchema, type FactorId } from "./engine.js";
 
 export const LevelSchema = z.enum(["light", "medium", "strong"]);
 export type Level = z.infer<typeof LevelSchema>;
@@ -27,16 +28,6 @@ export const PostStatusSchema = z.enum([
   "cancelled",
 ]);
 export type PostStatus = z.infer<typeof PostStatusSchema>;
-
-export const SubscriptionStatusSchema = z.enum([
-  "none",
-  "trialing",
-  "active",
-  "past_due",
-  "canceled",
-  "incomplete",
-]);
-export type SubscriptionStatus = z.infer<typeof SubscriptionStatusSchema>;
 
 export const ColorParamsSchema = z.object({
   brightness: z.number().min(-1).max(1),
@@ -79,8 +70,15 @@ export const VariantSchema = z.object({
   sizeBytes: z.number().nullable(),
   error: z.string().nullable(),
   createdAt: z.string(),
+  /** Present on engine v2 batches: the chosen level per factor. */
+  genome: z.record(z.string(), z.string()).nullable().optional(),
+  reward: z.number().nullable().optional(),
+  inspirationRefs: z.array(z.string()).optional(),
+  engineVersion: z.number().int().optional(),
 });
 export type Variant = z.infer<typeof VariantSchema>;
+
+export type Genome = Partial<Record<FactorId, string>>;
 
 export const SourceVideoSchema = z.object({
   r2Key: z.string(),
@@ -105,6 +103,9 @@ export const BatchSchema = z.object({
   updatedAt: z.string(),
   error: z.string().nullable(),
   confirmedAt: z.string().nullable().optional(),
+  /** 1 = original parameter set, 2 = genome engine. Old batches keep 1. */
+  engineVersion: z.number().int().min(1).default(1),
+  plan: ExperimentPlanSchema.nullable().optional(),
 });
 export type Batch = z.infer<typeof BatchSchema>;
 
@@ -123,8 +124,6 @@ export const ScheduledPostSchema = z.object({
   lastError: z.string().nullable(),
   confirmedAt: z.string().nullable(),
   publishedAt: z.string().nullable(),
-  /** Demo engine only: accelerated due time. */
-  demoPublishAt: z.string().optional(),
 });
 export type ScheduledPost = z.infer<typeof ScheduledPostSchema>;
 
@@ -141,26 +140,11 @@ export const MetricSnapshotSchema = z.object({
 });
 export type MetricSnapshot = z.infer<typeof MetricSnapshotSchema>;
 
-export const UsageSchema = z.object({
-  periodStart: z.string(),
-  variantsGenerated: z.number().int().min(0),
-  variantsLimit: z.number().int().min(1),
-});
-
-export const SubscriptionSchema = z.object({
-  status: SubscriptionStatusSchema,
-  plan: z.enum(["creator", "pro", "studio", "none"]),
-  currentPeriodEnd: z.string().nullable(),
-});
-
 export const UserProfileSchema = z.object({
   uid: z.string(),
   email: z.string().email(),
   displayName: z.string(),
   createdAt: z.string(),
-  stripeCustomerId: z.string().nullable(),
-  subscription: SubscriptionSchema,
-  usage: UsageSchema,
 });
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 
@@ -185,7 +169,7 @@ export const AuditLogSchema = z.object({
     "instagram_connected",
     "instagram_disconnected",
     "account_deleted",
-    "subscription_changed",
+    "admin_bootstrap",
   ]),
   createdAt: z.string(),
   detail: z.string().max(500),
@@ -201,10 +185,4 @@ export interface RankingRow {
   status: PostStatus;
   latest: MetricSnapshot | null;
   score: number;
-}
-
-export function hasActiveSubscription(profile: Pick<UserProfile, "subscription"> | null | undefined): boolean {
-  if (!profile) return false;
-  const status = profile.subscription.status;
-  return status === "active" || status === "trialing";
 }

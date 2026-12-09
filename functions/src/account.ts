@@ -1,18 +1,15 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
-import { FieldValue } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 import { LIMITS } from "@app/shared";
 import {
   REGION,
-  R2_ACCESS_KEY_ID,
-  R2_SECRET_ACCESS_KEY,
-  STRIPE_SECRET_KEY,
+  STORAGE_ACCESS_KEY_ID,
+  STORAGE_SECRET_ACCESS_KEY,
   IG_TOKEN_ENC_KEY,
 } from "./lib/env.js";
 import { audit, db, getProfile, now, requireUid } from "./lib/admin.js";
-import { deleteObjects, presignGet, uploadFile } from "./lib/r2.js";
-import { stripe } from "./lib/stripe.js";
+import { deleteObjects, presignGet, uploadFile } from "./lib/storage.js";
 import { withTempDir } from "./lib/render.js";
 import { writeFile } from "node:fs/promises";
 
@@ -39,7 +36,7 @@ export const exportAccountData = onCall(
     region: REGION,
     memory: "512MiB",
     timeoutSeconds: 300,
-    secrets: [R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, IG_TOKEN_ENC_KEY],
+    secrets: [STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY, IG_TOKEN_ENC_KEY],
   },
   async (request) => {
     const uid = requireUid(request);
@@ -72,27 +69,19 @@ export const exportAccountData = onCall(
   },
 );
 
-/** GDPR: delete Firestore data, R2 objects and the auth user. Cancel Stripe first. */
+/** GDPR: delete Firestore data, storage objects and the auth user. */
 export const deleteAccount = onCall(
   {
     region: REGION,
     memory: "512MiB",
     timeoutSeconds: 540,
-    secrets: [R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, STRIPE_SECRET_KEY],
+    secrets: [STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY],
   },
   async (request) => {
     const uid = requireUid(request);
     const { confirm } = request.data as { confirm?: string };
     if (confirm !== "ELIMINA") {
       throw new HttpsError("invalid-argument", 'Scrivi "ELIMINA" per confermare la cancellazione.');
-    }
-    const profile = await getProfile(uid).catch(() => null);
-
-    if (profile?.stripeCustomerId) {
-      const subscriptions = await stripe().subscriptions.list({ customer: profile.stripeCustomerId, limit: 5 });
-      for (const subscription of subscriptions.data) {
-        if (subscription.status !== "canceled") await stripe().subscriptions.cancel(subscription.id);
-      }
     }
 
     const keys = await collectKeys(uid);
@@ -119,7 +108,6 @@ export const deleteAccount = onCall(
         email: "",
         displayName: "account eliminato",
         deletedAt: now(),
-        stripeCustomerId: FieldValue.delete(),
       },
       { merge: true },
     );
@@ -139,7 +127,7 @@ export const deleteAccount = onCall(
 
 /** Retention: delete originals and unselected variants after the configured days. */
 export const cleanupRetention = onSchedule(
-  { region: REGION, schedule: "every day 04:00", timeZone: "Europe/Rome", secrets: [R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY] },
+  { region: REGION, schedule: "every day 04:00", timeZone: "Europe/Rome", secrets: [STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY] },
   async () => {
     const cutoff = new Date(Date.now() - LIMITS.retentionDays * 86_400_000).toISOString();
     const batches = await db.collection("batches").where("createdAt", "<", cutoff).limit(100).get();

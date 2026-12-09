@@ -6,14 +6,13 @@ import {
   REGION,
   IG_APP_SECRET,
   IG_TOKEN_ENC_KEY,
-  R2_ACCESS_KEY_ID,
-  R2_SECRET_ACCESS_KEY,
-  STRIPE_SECRET_KEY,
+  STORAGE_ACCESS_KEY_ID,
+  STORAGE_SECRET_ACCESS_KEY,
   appUrl,
   env,
 } from "./lib/env.js";
-import { assertActivePlan, assertOwnedBatch, audit, db, now, requireUid } from "./lib/admin.js";
-import { presignGet } from "./lib/r2.js";
+import { assertOwnedBatch, audit, db, now, requireUid } from "./lib/admin.js";
+import { presignGet } from "./lib/storage.js";
 import {
   InstagramError,
   buildAuthUrl,
@@ -31,13 +30,12 @@ import {
   verifyState,
 } from "./lib/instagram.js";
 
-const SECRETS_IG = [IG_APP_SECRET, IG_TOKEN_ENC_KEY, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, STRIPE_SECRET_KEY];
+const SECRETS_IG = [IG_APP_SECRET, IG_TOKEN_ENC_KEY, STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY];
 
 export const startInstagramAuth = onCall(
   { region: REGION, secrets: [IG_APP_SECRET], timeoutSeconds: 30 },
   async (request) => {
     const uid = requireUid(request);
-    await assertActivePlan(uid);
     const state = signState(uid);
     return { authUrl: buildAuthUrl(state), scopes: ["instagram_business_basic", "instagram_business_content_publish", "instagram_business_manage_insights"] };
   },

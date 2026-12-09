@@ -3,7 +3,6 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react
 import { Eye, EyeOff } from "lucide-react";
 import { signInSchema, signUpSchema } from "@app/shared";
 import { useAuth } from "../lib/auth";
-import { isDemo } from "../lib/config";
 import { getPendingVideo, pendingVideoName } from "../lib/pending";
 import { errorMessage } from "../lib/utils";
 import { Alert, Button, Card, Field, Input } from "../components/ui";
@@ -22,7 +21,7 @@ function AuthShell({ title, subtitle, children, footer }: { title: string; subti
           <p className="font-medium">Come inizia il primo lotto</p>
           <ol className="list-decimal space-y-1.5 pl-4 text-muted">
             <li>Carichi un video già girato (MP4 o MOV, max 90 s).</li>
-            <li>Attivi l'abbonamento: senza piano attivo non si genera.</li>
+            <li>Colleghi l'account Instagram: serve un profilo Business o Creator.</li>
             <li>Scegli varianti e didascalie, poi confermi gli slot una sola volta.</li>
           </ol>
         </div>
@@ -38,7 +37,7 @@ function AuthShell({ title, subtitle, children, footer }: { title: string; subti
 }
 
 export function LoginPage() {
-  const { user, signIn, signInWithGoogle } = useAuth();
+  const { user, configured, signIn, signInWithGoogle } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useToast();
@@ -98,11 +97,11 @@ export function LoginPage() {
         </>
       }
     >
-      {isDemo ? (
+      {!configured ? (
         <div className="mt-4">
-          <Alert tone="brand">
-            Demo locale: qualsiasi email e password (almeno 8 caratteri, con un numero) funzionano. I dati restano in
-            questo browser.
+          <Alert tone="warn" title="Accesso non disponibile">
+            Il progetto Firebase non è configurato. Imposta le variabili VITE_FIREBASE_* e riavvia la build. Vedi la
+            pagina setup.
           </Alert>
         </div>
       ) : null}
@@ -141,7 +140,7 @@ export function LoginPage() {
             </button>
           </div>
         </Field>
-        <Button type="submit" className="w-full" loading={pending} size="lg">
+        <Button type="submit" className="w-full" loading={pending} size="lg" disabled={!configured}>
           Accedi
         </Button>
       </form>
@@ -157,7 +156,7 @@ export function LoginPage() {
 }
 
 export function RegisterPage() {
-  const { user, signUp, signInWithGoogle } = useAuth();
+  const { user, configured, signUp, signInWithGoogle } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const toast = useToast();
@@ -173,15 +172,11 @@ export function RegisterPage() {
   if (user) return <Navigate to="/app" replace />;
 
   const next = params.get("next");
-  const plan = params.get("plan");
   const fileReady = Boolean(getPendingVideo()) || Boolean(pendingVideoName());
 
   const goNext = () => {
-    if (next === "upload" || next === "checkout") {
-      navigate(`/prezzi?fromUpload=1${plan ? `&plan=${plan}` : ""}`);
-    } else {
-      navigate("/app");
-    }
+    if (next === "upload") navigate("/app/lotti/nuovo");
+    else navigate("/app");
   };
 
   const submit = async (event: FormEvent) => {
@@ -201,7 +196,7 @@ export function RegisterPage() {
     setPending(true);
     try {
       await signUp(parsed.data.email, parsed.data.password, parsed.data.displayName);
-      toast.push({ title: "Account creato", description: "Ora attiva il piano per generare le varianti.", tone: "success" });
+      toast.push({ title: "Account creato", description: "Ora carica il tuo primo video.", tone: "success" });
       goNext();
     } catch (error) {
       toast.push({ title: "Registrazione non riuscita", description: errorMessage(error), tone: "error" });
@@ -225,7 +220,7 @@ export function RegisterPage() {
   return (
     <AuthShell
       title="Crea il tuo account"
-      subtitle={`Registrati per usare ${appName}. La registrazione non include generazione né pubblicazione: serve un abbonamento attivo.`}
+      subtitle={`Registrati per usare ${appName}. L'accesso è gratuito: nessun pagamento richiesto.`}
       footer={
         <>
           Hai già un account?{" "}
@@ -235,6 +230,14 @@ export function RegisterPage() {
         </>
       }
     >
+      {!configured ? (
+        <div className="mt-4">
+          <Alert tone="warn" title="Registrazione non disponibile">
+            Il progetto Firebase non è configurato. Imposta le variabili VITE_FIREBASE_* prima di creare account.
+          </Alert>
+        </div>
+      ) : null}
+
       {fileReady ? (
         <div className="mt-4">
           <Alert tone="brand" title="Video in attesa">
@@ -304,7 +307,7 @@ export function RegisterPage() {
 
         <Turnstile onToken={onToken} />
 
-        <Button type="submit" className="w-full" size="lg" loading={pending}>
+        <Button type="submit" className="w-full" size="lg" loading={pending} disabled={!configured}>
           Crea account
         </Button>
       </form>

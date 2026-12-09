@@ -24,7 +24,7 @@ const items = [
       <p>
         Fino a 10 per lotto in questa versione. Il selettore mostra anche 3, 5 e 20: 3, 5 e 10 sono attivi, 20 è
         previsto per una versione futura e per ora viene limitato a {LIMITS.maxVariantsPerBatch}. Il video deve durare
-        al massimo {LIMITS.maxDurationSeconds} secondi e pesare meno di 200 MB.
+        al massimo {LIMITS.maxDurationSeconds} secondi e pesare meno di {Math.round(LIMITS.maxVideoBytes / (1024 * 1024))} MB.
       </p>
     ),
   },
@@ -43,12 +43,11 @@ const items = [
     answer: <p>Sì. Dalla pagina del lotto ogni variante pronta si scarica in MP4. Il download resta disponibile finché il file non viene rimosso dalla retention.</p>,
   },
   {
-    question: "Quanto costa e c'è un piano gratuito?",
+    question: "Quanto costa?",
     answer: (
       <p>
-        Non c'è un piano gratuito né una prova gratuita. L'abbonamento mensile parte dal piano base. La registrazione
-        da sola non dà accesso a generazione o pubblicazione: serve un abbonamento attivo. Il rinnovo si gestisce dal
-        portale clienti.
+        Niente. L'app è gratuita e non chiede carta, abbonamento o prova. Restano solo i limiti tecnici: massimo 10
+        varianti per lotto, 1 invio all'ora e 10 ogni 24 ore per account.
       </p>
     ),
   },
@@ -128,7 +127,7 @@ export function FaqPage() {
         <p className="eyebrow">FAQ</p>
         <h1 className="mt-2 text-3xl font-semibold sm:text-4xl">Domande frequenti</h1>
         <p className="mt-3 text-sm text-muted sm:text-base">
-          Risposte brevi su Reel di prova, limiti, prezzi e dati. Se manca qualcosa, scrivi a [EMAIL_SUPPORTO].
+          Risposte brevi su Reel di prova, limiti e dati. Se manca qualcosa, scrivi a [EMAIL_SUPPORTO].
         </p>
       </div>
       <div className="mt-8 max-w-3xl">

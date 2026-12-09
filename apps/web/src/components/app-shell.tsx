@@ -1,35 +1,28 @@
 import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { BarChart3, LayoutGrid, LogOut, Menu, Plus, Settings, X } from "lucide-react";
-import { PLAN_RULES_HELPER } from "./plan-label";
+import { BarChart3, LayoutGrid, Lightbulb, LogOut, Menu, Plus, Settings, Shield, X } from "lucide-react";
 import { appName } from "../lib/config";
 import { useAuth } from "../lib/auth";
-import { useProfile } from "../lib/queries";
+import { useIsAdmin } from "../lib/queries";
 import { cn, initials } from "../lib/utils";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
-import { DemoBanner } from "./demo-banner";
-import { buttonClasses, Progress } from "./ui";
-import { planById } from "@app/shared";
+
+import { buttonClasses } from "./ui";
 
 const navItems = [
   { to: "/app", label: "Dashboard", icon: LayoutGrid, end: true },
   { to: "/app/lotti/nuovo", label: "Nuovo lotto", icon: Plus },
   { to: "/app/analisi", label: "Analisi", icon: BarChart3 },
+  { to: "/app/studio", label: "Studio", icon: Lightbulb },
   { to: "/app/impostazioni", label: "Impostazioni", icon: Settings },
 ];
 
 export function AppShell() {
   const { user, signOutUser } = useAuth();
-  const { data: profile } = useProfile();
+  const { data: isAdmin } = useIsAdmin();
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
-
-  const plan = planById(profile?.subscription.plan ?? "none");
-  const used = profile?.usage.variantsGenerated ?? 0;
-  const limit = profile?.usage.variantsLimit ?? PLAN_RULES_HELPER;
-  const percent = limit > 0 ? (used / limit) * 100 : 0;
-  const active = profile ? ["active", "trialing"].includes(profile.subscription.status) : false;
 
   const handleSignOut = async () => {
     await signOutUser();
@@ -71,6 +64,20 @@ export function AppShell() {
             </NavLink>
           );
         })}
+        {isAdmin ? (
+          <NavLink
+            to="/admin"
+            onClick={() => setOpen(false)}
+            className={({ isActive }) =>
+              cn(
+                "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium text-muted transition-colors hover:bg-elevated hover:text-fg",
+                isActive && "bg-surface text-fg shadow-soft",
+              )
+            }
+          >
+            <Shield className="h-4 w-4" /> Admin
+          </NavLink>
+        ) : null}
       </nav>
 
       <div className="mt-auto space-y-3">
@@ -82,23 +89,9 @@ export function AppShell() {
           <Plus className="h-4 w-4" /> Nuovo lotto
         </Link>
 
-        <div className="rounded-xl border border-line bg-surface p-3.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium">{plan ? plan.name : "Nessun piano"}</span>
-            <Link to="/prezzi" className="text-muted underline-offset-2 hover:underline">
-              {active ? "Gestisci" : "Attiva"}
-            </Link>
-          </div>
-          <p className="mt-2 text-xs text-muted">
-            {used} di {limit} varianti usate questo mese
-          </p>
-          <div className="mt-2">
-            <Progress value={percent} label="Quota varianti usata" />
-          </div>
-          {!active ? (
-            <p className="mt-2 text-[11px] font-medium text-warn">Abbonamento non attivo: generazione e invii bloccati.</p>
-          ) : null}
-        </div>
+        <p className="rounded-xl border border-line bg-surface px-3 py-2 text-[11px] text-muted">
+          Accesso gratuito · nessun pagamento
+        </p>
 
         <div className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-semibold">
@@ -124,7 +117,6 @@ export function AppShell() {
 
   return (
     <div className="min-h-dvh bg-bg">
-      <DemoBanner />
       <div className="mx-auto flex w-full max-w-[1400px]">
         <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-line bg-bg lg:block">
           {sidebar}
