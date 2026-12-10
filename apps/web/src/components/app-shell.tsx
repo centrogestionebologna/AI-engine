@@ -21,7 +21,7 @@ import { ThemeToggle } from "./theme-toggle";
 import { buttonClasses } from "./ui";
 
 const navItems = [
-  { to: "/", label: "Mappa del motore", icon: ListTree, end: true },
+  { to: "/", label: "Workflow", icon: ListTree, end: true },
   { to: "/app", label: "Lotti", icon: LayoutGrid, end: true },
   { to: "/app/lotti/nuovo", label: "Nuovo lotto", icon: Plus },
   { to: "/app/analisi", label: "Analisi", icon: BarChart3 },

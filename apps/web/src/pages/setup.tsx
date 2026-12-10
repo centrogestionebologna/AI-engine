@@ -73,8 +73,8 @@ export function SetupPage() {
           </Alert>
         ) : (
           <Alert tone="warn" title="Firebase non è configurato">
-            Imposta le variabili VITE_FIREBASE_* e ricostruisci la webapp. Finché mancano, i dati non si possono leggere
-            né scrivere.
+            Imposta le variabili VITE_FIREBASE_* e ricostruisci la webapp, oppure scrivi la config in{" "}
+            <code>apps/web/public/runtime-config.json</code>. Finché mancano, i dati non si possono leggere né scrivere.
             <p className="mt-2 text-[11px]">
               Mancano: {[!firebaseConfig.apiKey && "VITE_FIREBASE_API_KEY", !firebaseConfig.authDomain && "VITE_FIREBASE_AUTH_DOMAIN", !firebaseConfig.projectId && "VITE_FIREBASE_PROJECT_ID", !firebaseConfig.appId && "VITE_FIREBASE_APP_ID"].filter(Boolean).join(", ") || "nessuna (controlla il build)"}.
             </p>

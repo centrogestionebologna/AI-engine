@@ -1,6 +1,7 @@
 import { Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/app-shell";
 import { PipelineMapPage } from "./pages/pipeline";
+import { WorkflowMapPage } from "./pages/workflow-map";
 import { DashboardPage } from "./pages/dashboard";
 import { NewBatchPage } from "./pages/new-batch";
 import { BatchDetailPage } from "./pages/batch-detail";
@@ -18,7 +19,8 @@ export function App() {
   return (
     <Routes>
       <Route path="/" element={<AppShell />}>
-        <Route index element={<PipelineMapPage />} />
+        <Route index element={<WorkflowMapPage />} />
+        <Route path="app/mappa-dettaglio" element={<PipelineMapPage />} />
         <Route path="app" element={<DashboardPage />} />
         <Route path="app/lotti/nuovo" element={<NewBatchPage />} />
         <Route path="app/lotti/:id" element={<BatchDetailPage />} />

@@ -1,0 +1,11 @@
+{
+  "firebase": {
+    "apiKey": "AIzaSyBAEQr6oI_o9x21SnquJXj5u-ARvPnbiIQ",
+    "authDomain": "ai-engine-b31c0.firebaseapp.com",
+    "projectId": "ai-engine-b31c0",
+    "appId": "1:405878644383:web:b7fe62a40e3fe53d11ccaa",
+    "messagingSenderId": "405878644383",
+    "storageBucket": "ai-engine-b31c0.firebasestorage.app"
+  },
+  "apiBaseUrl": ""
+}

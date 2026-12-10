@@ -1,39 +1,24 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "./index.css";
-import { App } from "./App";
-import { AuthProvider } from "./lib/auth";
-import { ToastProvider } from "./components/ui/toast";
 
-const storedTheme = localStorage.getItem("theme");
-if (storedTheme === "light") document.documentElement.classList.remove("dark");
-if (storedTheme === "dark") document.documentElement.classList.add("dark");
+async function loadRuntimeConfig(): Promise<void> {
+  try {
+    const response = await fetch("/runtime-config.json", { cache: "no-store" });
+    if (!response.ok) return;
+    const config = (await response.json()) as {
+      firebase?: Record<string, string>;
+      apiBaseUrl?: string;
+    };
+    if (config && typeof config === "object") {
+      window.__AI_ENGINE_RUNTIME__ = config;
+    }
+  } catch {
+    // The app falls back to the VITE_* build variables.
+  }
+}
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      staleTime: 3_000,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
+async function boot(): Promise<void> {
+  await loadRuntimeConfig();
+  await import("./bootstrap");
+}
 
-const container = document.getElementById("root");
-if (!container) throw new Error("Root element not found");
-
-createRoot(container).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <AuthProvider>
-          <ToastProvider>
-            <App />
-          </ToastProvider>
-        </AuthProvider>
-      </BrowserRouter>
-    </QueryClientProvider>
-  </StrictMode>,
-);
+void boot();
