@@ -376,6 +376,14 @@ export const api: ApiClient = {
   },
 };
 
+/**
+ * A free Render service sleeps after 15 minutes without traffic, and the first
+ * request can take up to about one minute while it starts again. A short
+ * timeout turned that wait into "Failed to fetch", so we wait and try twice.
+ */
+const HEALTH_TIMEOUT_MS = 45_000;
+const HEALTH_ATTEMPTS = 2;
+
 export async function checkBackend(): Promise<BackendHealth> {
   if (!apiBaseUrl) {
     return {
@@ -387,24 +395,41 @@ export async function checkBackend(): Promise<BackendHealth> {
     };
   }
   const url = `${apiBaseUrl}/health`;
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(8_000) });
-    const body = await response.text();
-    return {
-      ok: response.ok,
-      url,
-      status: response.status,
-      message: response.ok ? "Il backend risponde." : `HTTP ${response.status} ${response.statusText}`,
-      body: body.slice(0, 1_000),
-    };
-  } catch (error) {
-    const caught = error as { name?: string; message?: string };
-    return {
-      ok: false,
-      url,
-      status: null,
-      message: `${caught.name ?? "Error"}: ${caught.message ?? "richiesta fallita"}`,
-      body: "",
-    };
+  let last: { name: string; message: string } = { name: "Error", message: "richiesta fallita" };
+
+  for (let attempt = 1; attempt <= HEALTH_ATTEMPTS; attempt += 1) {
+    const started = Date.now();
+    try {
+      const response = await fetch(url, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      });
+      const body = await response.text();
+      const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
+      return {
+        ok: response.ok,
+        url,
+        status: response.status,
+        message: response.ok
+          ? `Il backend risponde in ${seconds} s.`
+          : `HTTP ${response.status} ${response.statusText}`,
+        body: body.slice(0, 1_000),
+      };
+    } catch (error) {
+      const caught = error as { name?: string; message?: string };
+      last = { name: caught.name ?? "Error", message: caught.message ?? "richiesta fallita" };
+      if (attempt < HEALTH_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, 2_000));
+    }
   }
+
+  return {
+    ok: false,
+    url,
+    status: null,
+    message:
+      `${last.name}: ${last.message}. Il servizio gratuito Render si spegne dopo 15 minuti senza traffico: ` +
+      "la prima richiesta lo sveglia e può servire fino a 1 minuto. Premi di nuovo Verifica connessione. " +
+      `Se l'errore resta, apri ${url} in una nuova scheda: se vedi {\"ok\":true} è la tua rete o un'estensione del browser a bloccare il dominio.`,
+    body: "",
+  };
 }

@@ -269,6 +269,10 @@ export function SetupPage() {
           <p className="mt-3 text-[11px] text-muted">
             URL attivo: <code>{currentApiBaseUrl || "nessuno"}</code> ({sourceLabels[getApiBaseUrlSource()]}).
           </p>
+          <p className="mt-1 text-[11px] text-muted">
+            Il servizio gratuito di Render dorme dopo 15 minuti senza traffico. La prima verifica può durare fino a un
+            minuto: la pagina aspetta da sola e riprova una volta.
+          </p>
           {urlFeedback ? (
             <Alert tone={urlFeedback.ok ? "success" : "danger"} title={urlFeedback.ok ? "Backend" : "Connessione non riuscita"}>
               <span className="break-words">{urlFeedback.text}</span>
