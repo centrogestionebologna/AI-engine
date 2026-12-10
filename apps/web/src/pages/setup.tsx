@@ -275,6 +275,10 @@ export function SetupPage() {
             URL attivo: <code>{currentApiBaseUrl || "nessuno"}</code> ({sourceLabels[getApiBaseUrlSource()]}).
           </p>
           <p className="mt-1 text-[11px] text-muted">
+            Se non salvi l'URL in questo browser, l'app usa quello in <code>runtime-config.json</code>, condiviso tra
+            tutti i dispositivi (telefono compreso).
+          </p>
+          <p className="mt-1 text-[11px] text-muted">
             Il servizio gratuito di Render dorme dopo 15 minuti senza traffico. La prima verifica può durare fino a un
             minuto: la pagina aspetta da sola e riprova una volta.
           </p>
@@ -369,9 +373,10 @@ export function SetupPage() {
             </div>
           </form>
           {firebaseError ? <p className="mt-2 text-xs font-medium text-danger">{firebaseError}</p> : null}
-          <p className="mt-3 text-[11px] text-muted">
-            I valori si salvano in <code>ai-engine.firebase.v1</code> in questo browser. Su un altro browser o su un
-            telefono vanno inseriti di nuovo.
+                      <p className="mt-3 text-[11px] text-muted">
+            I valori si salvano in <code>ai-engine.firebase.v1</code> in questo browser e sovrascrivono quelli di{" "}
+            <code>runtime-config.json</code>. I valori già presenti in <code>runtime-config.json</code> (come quelli
+            attuali) sono condivisi tra tutti i dispositivi: sul telefono non serve reinserirli.
           </p>
         </Card>
 
