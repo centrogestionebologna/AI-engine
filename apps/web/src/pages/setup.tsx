@@ -67,6 +67,10 @@ export function SetupPage() {
       setStatusError(null);
       return;
     }
+    if (!user) {
+      // Wait for anonymous sign-in to finish before calling the backend.
+      return;
+    }
     setStatusBusy(true);
     try {
       setStatus(await api.getSetupStatus());
@@ -77,11 +81,12 @@ export function SetupPage() {
     } finally {
       setStatusBusy(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
+    if (!user) return;
     void loadStatus();
-  }, [currentApiBaseUrl, loadStatus]);
+  }, [currentApiBaseUrl, loadStatus, user]);
 
   const configured = (key: string) => Boolean(status?.keys.find((item) => item.key === key)?.configured);
 
