@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   GoogleAuthProvider,
+  getRedirectResult,
   onAuthStateChanged,
-  signInWithPopup,
+  signInWithRedirect,
   signOut as firebaseSignOut,
   type User,
 } from "firebase/auth";
@@ -69,6 +70,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     });
 
+    // Completa un accesso con redirect (telefono e computer).
+    getRedirectResult(auth).catch((caught: unknown) => {
+      const code = (caught as { code?: string }).code ?? "auth/error";
+      const rawMessage = caught instanceof Error ? caught.message : String(caught);
+      console.warn("redirect sign-in failed", caught);
+      if (!cancelled) setError(`${code}: ${rawMessage}`);
+    });
+
     return () => {
       cancelled = true;
       unsubscribe();
@@ -82,7 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       const auth = getFirebaseAuth();
-      await signInWithPopup(auth, googleProvider);
+      await signInWithRedirect(auth, googleProvider);
     } catch (caught) {
       const code = (caught as { code?: string }).code ?? "auth/error";
       const rawMessage = caught instanceof Error ? caught.message : String(caught);
