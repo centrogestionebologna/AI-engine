@@ -54,7 +54,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       signInAnonymously(auth).catch((caught: unknown) => {
         const code = (caught as { code?: string }).code ?? "auth/error";
-        const message = caught instanceof Error ? caught.message : String(caught);
+        const rawMessage = caught instanceof Error ? caught.message : String(caught);
+        const blocked =
+          /failed to fetch|networkerror|err_blocked|err_connection|blocked/i.test(rawMessage) ||
+          /failed to fetch|networkerror|err_blocked|err_connection|blocked/i.test(code);
+        const message = blocked
+          ? `${rawMessage}. Probabile blocco da un'estensione (ad blocker, uBlock, AdGuard) o dalla rete: disattivala per questo sito o prova in modalità incognito.`
+          : rawMessage;
         console.warn("anonymous sign-in failed", caught);
         if (!cancelled) {
           setError(`${code}: ${message}`);
