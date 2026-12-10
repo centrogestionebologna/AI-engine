@@ -162,6 +162,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Shared workflow map: readable and writable by any signed-in user so edits
+    // sync in real time across devices (phone and computer).
+    match /workflows/{docId} {
+      allow get, list: if signedIn();
+      allow create, update: if signedIn();
+      allow delete: if false;
+    }
+
     // Counters used for rate limiting are private to the backend.
     match /_rateLimits/{docId} {
       allow read, write: if false;

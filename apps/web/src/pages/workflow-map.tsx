@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowDown,
@@ -38,6 +38,7 @@ import {
   providerById,
   providers,
   saveWorkflow,
+  subscribeWorkflow,
   type ProviderDefinition,
   type ProviderId,
   type Workflow,
@@ -207,6 +208,7 @@ export function WorkflowMapPage() {
   const { data: igAccount } = useIgAccount();
   const apiBaseUrl = useApiBaseUrl();
   const [workflow, setWorkflow] = useState<Workflow>(() => loadWorkflow());
+  const lastAppliedRef = useRef<string>(loadWorkflow().updatedAt);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -255,11 +257,26 @@ export function WorkflowMapPage() {
     return () => document.removeEventListener("click", close);
   }, [menuFor]);
 
+  // Keep the workflow in sync across devices in real time.
+  useEffect(() => {
+    const unsubscribe = subscribeWorkflow((incoming) => {
+      setWorkflow((prev) => {
+        if (prev && prev.updatedAt && incoming.updatedAt && incoming.updatedAt <= prev.updatedAt && incoming.updatedAt <= (lastAppliedRef.current || "")) {
+          return prev;
+        }
+        lastAppliedRef.current = incoming.updatedAt;
+        return incoming;
+      });
+    });
+    return unsubscribe;
+  }, []);
+
   const commit = (nodes: WorkflowNode[]) => {
     const copy = nodes.map((node, index) => (index === 0 ? { ...node, connected: true } : node));
     const next: Workflow = { ...workflow, nodes: copy, updatedAt: new Date().toISOString() };
+    lastAppliedRef.current = next.updatedAt;
     setWorkflow(next);
-    saveWorkflow(next);
+    void saveWorkflow(next);
     setSavedAt(new Date().toISOString());
   };
 
@@ -321,8 +338,9 @@ export function WorkflowMapPage() {
   const resetWorkflow = () => {
     if (!window.confirm("Riportare il workflow alla catena iniziale? Le modifiche locali vanno perse.")) return;
     const next = createDefaultWorkflow();
+    lastAppliedRef.current = next.updatedAt;
     setWorkflow(next);
-    saveWorkflow(next);
+    void saveWorkflow(next);
     setSelectedId(null);
     setDetailsOpen(false);
     setSavedAt(new Date().toISOString());
@@ -703,9 +721,10 @@ export function WorkflowMapPage() {
               aria-label="Nome del workflow"
               value={workflow.name}
               onChange={(event) => {
-                const next = { ...workflow, name: event.target.value };
+                const next = { ...workflow, name: event.target.value, updatedAt: new Date().toISOString() };
+                lastAppliedRef.current = next.updatedAt;
                 setWorkflow(next);
-                saveWorkflow(next);
+                void saveWorkflow(next);
               }}
               className="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-sm font-semibold focus:outline-none"
             />

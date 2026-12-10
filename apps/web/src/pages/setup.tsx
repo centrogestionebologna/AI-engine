@@ -146,7 +146,7 @@ export function SetupPage() {
     if (configured("GEMINI_API_KEY")) activeAi.add("gemini");
     const next = createDefaultWorkflow();
     next.nodes = next.nodes.map((node) => ({ ...node, connected: true, done: activeAi.has(node.provider) }));
-    saveWorkflow(next);
+    void saveWorkflow(next);
     setWorkflowNote(
       activeAi.size > 0
         ? `Workflow creato con ${next.nodes.length} passi. Attivi in Esegui: ${Array.from(activeAi).join(", ")}.`

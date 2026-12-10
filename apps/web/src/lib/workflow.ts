@@ -48,6 +48,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { randomId } from "./utils";
+import { doc, setDoc, onSnapshot, type Unsubscribe } from "firebase/firestore";
+import { getDb } from "./firebase";
+import { isFirebaseConfigured } from "./config";
 
 export type NodeCategory = "trigger" | "ai" | "service" | "output";
 export type ProviderId = string;
@@ -1496,14 +1499,96 @@ export function loadWorkflow(): Workflow {
   }
 }
 
-export function saveWorkflow(workflow: Workflow): void {
+export async function saveWorkflow(workflow: Workflow): Promise<void> {
+  const next = {
+    ...workflow,
+    updatedAt: workflow.updatedAt?.trim() ? workflow.updatedAt : new Date().toISOString(),
+  };
+  // Cache locally so the app keeps working offline or before Firestore rules are published.
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...workflow, updatedAt: new Date().toISOString() }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Storage might be full or blocked: the editor keeps working in memory.
+  }
+  if (!isFirebaseConfigured) return;
+  try {
+    const ref = doc(getDb(), "workflows", "main");
+    await setDoc(ref, next, { merge: true });
+  } catch (error) {
+    console.warn("workflow_save_failed", (error as Error).message);
   }
 }
 
 export function makeNode(provider: ProviderId): WorkflowNode {
   return node(provider);
+}
+
+/** Parse a Firestore document into a Workflow, or null if invalid. */
+function parseWorkflowDoc(data: Record<string, unknown> | undefined): Workflow | null {
+  if (!data) return null;
+  const nodesRaw = data.nodes;
+  if (!Array.isArray(nodesRaw)) return null;
+  const nodes = nodesRaw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((item) => ({
+      id: typeof item.id === "string" ? item.id : randomId("node"),
+      provider: item.provider as ProviderId,
+      connected: item.connected !== false,
+      done: item.done === true,
+      parallel: item.parallel === true,
+    }))
+    .filter((node) => Boolean(providerById[node.provider]));
+  if (nodes.length === 0) return null;
+  return {
+    version: 1,
+    name: typeof data.name === "string" && data.name.trim() ? data.name : "Workflow Instagram",
+    nodes,
+    updatedAt:
+      typeof data.updatedAt === "string" && data.updatedAt.trim()
+        ? data.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+/**
+ * Subscribe to the shared workflow document in Firestore.
+ * Returns an unsubscribe function. Falls back to no-op when Firebase is not configured.
+ */
+export function subscribeWorkflow(
+  onNext: (workflow: Workflow) => void,
+  onError?: (error: Error) => void,
+): () => void {
+  if (!isFirebaseConfigured) return () => {};
+  let unsubscribe: Unsubscribe | null = null;
+  try {
+    const ref = doc(getDb(), "workflows", "main");
+    unsubscribe = onSnapshot(
+      ref,
+      (snap) => {
+        if (!snap.exists()) {
+          // First device: seed the shared document with the local/default workflow.
+          const seed = loadWorkflow();
+          void setDoc(ref, { ...seed, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
+          onNext(seed);
+          return;
+        }
+        const parsed = parseWorkflowDoc(snap.data() as Record<string, unknown>);
+        if (parsed) onNext(parsed);
+      },
+      (error) => {
+        console.warn("workflow_subscribe_failed", (error as Error).message);
+        onError?.(error as Error);
+      },
+    );
+  } catch (error) {
+    console.warn("workflow_subscribe_failed", (error as Error).message);
+    onError?.(error as Error);
+  }
+  return () => {
+    try {
+      unsubscribe?.();
+    } catch {
+      // ignore
+    }
+  };
 }
