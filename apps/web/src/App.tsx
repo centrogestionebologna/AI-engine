@@ -1,5 +1,6 @@
 import { Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/app-shell";
+import { AuthGate } from "./components/auth-gate";
 import { PipelineMapPage } from "./pages/pipeline";
 import { WorkflowMapPage } from "./pages/workflow-map";
 import { DashboardPage } from "./pages/dashboard";
@@ -17,7 +18,8 @@ import { NotFoundPage } from "./pages/not-found";
 
 export function App() {
   return (
-    <Routes>
+    <AuthGate>
+      <Routes>
       <Route path="/" element={<AppShell />}>
         <Route index element={<WorkflowMapPage />} />
         <Route path="app/mappa-dettaglio" element={<PipelineMapPage />} />
@@ -38,5 +40,6 @@ export function App() {
 
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
+    </AuthGate>
   );
 }

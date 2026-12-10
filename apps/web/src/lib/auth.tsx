@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import {
   GoogleAuthProvider,
   onAuthStateChanged,
-  signInAnonymously,
   signInWithPopup,
   signOut as firebaseSignOut,
   type User,
@@ -64,25 +63,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (firebaseUser) {
         setUser(toAuthUser(firebaseUser));
         setError(null);
-        setLoading(false);
-        return;
+      } else {
+        setUser(null);
       }
-      // Nessuna sessione: prova l'accesso anonimo per non bloccare l'uso.
-      signInAnonymously(auth).catch((caught: unknown) => {
-        const code = (caught as { code?: string }).code ?? "auth/error";
-        const rawMessage = caught instanceof Error ? caught.message : String(caught);
-        const blocked =
-          /failed to fetch|networkerror|err_blocked|err_connection|blocked/i.test(rawMessage) ||
-          /failed to fetch|networkerror|err_blocked|err_connection|blocked/i.test(code);
-        const message = blocked
-          ? `${rawMessage}. Probabile blocco da un'estensione (ad blocker, uBlock, AdGuard) o dalla rete: disattivala per questo sito o prova in modalità incognito.`
-          : rawMessage;
-        console.warn("anonymous sign-in failed", caught);
-        if (!cancelled) {
-          setError(`${code}: ${message}`);
-          setLoading(false);
-        }
-      });
+      setLoading(false);
     });
 
     return () => {

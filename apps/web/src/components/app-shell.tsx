@@ -97,7 +97,7 @@ export function AppShell() {
 
         <div className="rounded-xl border border-line bg-surface px-3 py-2 text-[11px] text-muted">
           <p className="font-medium text-fg">Uso personale</p>
-          <p className="mt-0.5">Nessun accesso richiesto.</p>
+          <p className="mt-0.5">Accesso con Google obbligatorio.</p>
           <p className="mt-1">Firebase: {isFirebaseConfigured ? "pronto" : "da configurare"}</p>
           <p className="truncate">Backend: {apiBaseUrl ? "collegato" : "da impostare"}</p>
         </div>
