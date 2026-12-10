@@ -235,7 +235,7 @@ export const providers: ProviderDefinition[] = [
       },
       {
         title: "Scegli il modello",
-        body: "Imposta GEMINI_MODEL, per esempio gemini-2.5-flash.",
+        body: "Imposta GEMINI_MODEL, per esempio gemini-3.5-flash-lite.",
         env: ["GEMINI_MODEL"],
       },
       {

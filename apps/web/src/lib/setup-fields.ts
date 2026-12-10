@@ -74,8 +74,8 @@ export const setupSections: SetupSection[] = [
       {
         key: "GEMINI_MODEL",
         label: "Modello Gemini",
-        hint: "Facoltativo. Default: gemini-2.5-flash.",
-        placeholder: "gemini-2.5-flash",
+        hint: "Facoltativo. Default: gemini-3.5-flash-lite.",
+        placeholder: "gemini-3.5-flash-lite",
         optional: true,
       },
     ],
