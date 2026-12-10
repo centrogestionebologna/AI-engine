@@ -83,6 +83,23 @@ export interface BackendHealth {
   body: string;
 }
 
+export interface SetupKeyStatus {
+  key: string;
+  configured: boolean;
+  source: "app" | "environment" | "none";
+}
+
+export interface SetupStatus {
+  keys: SetupKeyStatus[];
+  checkedAt: string;
+}
+
+export interface SetupSaveResult {
+  saved: string[];
+  removed: string[];
+  checkedAt: string;
+}
+
 export interface ApiClient {
   getProfile(): Promise<UserProfile | null>;
   listBatches(): Promise<Batch[]>;
@@ -113,20 +130,33 @@ export interface ApiClient {
     variantCount: number;
     providers: string[];
   }): Promise<AiDraftResult>;
+  getSetupStatus(): Promise<SetupStatus>;
+  saveSetupSecrets(values: Record<string, string>): Promise<SetupSaveResult>;
 }
 
 async function callable<T>(name: string, data?: unknown): Promise<T> {
   if (apiBaseUrl) {
     const current = getFirebaseAuth().currentUser;
     const token = current ? await current.getIdToken() : "";
-    const response = await fetch(`${apiBaseUrl}/api/call/${name}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ data: data ?? {} }),
-    });
+    const endpoint = `${apiBaseUrl}/api/call/${name}`;
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ data: data ?? {} }),
+      });
+    } catch (caught) {
+      const failure = caught as { name?: string; message?: string };
+      const error = new Error(
+        `${failure.name ?? "Error"}: ${failure.message ?? "richiesta fallita"} URL: ${endpoint}`,
+      );
+      (error as Error & { code?: string }).code = "network_error";
+      throw error;
+    }
     const payload = (await response.json().catch(() => ({}))) as {
       result?: T;
       error?: { code?: string; message?: string };
@@ -336,6 +366,14 @@ export const api: ApiClient = {
   async aiDraft(input) {
     return callable<AiDraftResult>("aiDraft", input);
   },
+
+  async getSetupStatus() {
+    return callable<SetupStatus>("setupStatus");
+  },
+
+  async saveSetupSecrets(values) {
+    return callable<SetupSaveResult>("saveSetupSecrets", { values });
+  },
 };
 
 export async function checkBackend(): Promise<BackendHealth> {
@@ -344,7 +382,7 @@ export async function checkBackend(): Promise<BackendHealth> {
       ok: false,
       url: "",
       status: null,
-      message: "VITE_API_BASE_URL (o apiBaseUrl in runtime-config.json) non è impostato.",
+      message: "L'URL del backend non è impostato. Apri Configurazione e incollalo (oppure imposta VITE_API_BASE_URL).",
       body: "",
     };
   }

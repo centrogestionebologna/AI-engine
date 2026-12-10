@@ -13,7 +13,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { appName, apiBaseUrl, isFirebaseConfigured } from "../lib/config";
+import { appName, isFirebaseConfigured, useApiBaseUrl } from "../lib/config";
 import { cn } from "../lib/utils";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
@@ -43,6 +43,7 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
 
 export function AppShell() {
   const [open, setOpen] = useState(false);
+  const apiBaseUrl = useApiBaseUrl();
 
   const sidebar = (
     <div className="flex h-full flex-col gap-6 p-4">

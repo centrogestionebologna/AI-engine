@@ -156,6 +156,12 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Values saved from the Configurazione page (AI, Instagram, storage, tick).
+    // Backend only: the browser must never read these secrets.
+    match /engineSecrets/{docId} {
+      allow read, write: if false;
+    }
+
     // Counters used for rate limiting are private to the backend.
     match /_rateLimits/{docId} {
       allow read, write: if false;

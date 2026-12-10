@@ -35,6 +35,7 @@ import {
 import { adminPageProfileStats, savePageProfile } from "./studio.js";
 import { integrationStatus, notifyIntegration, testIntegration } from "./integrations.js";
 import { aiDraft } from "./ai.js";
+import { hydrateSecrets, saveSetupSecrets, setupStatus } from "./setup.js";
 import { now } from "./lib/admin.js";
 import { env } from "./lib/env.js";
 
@@ -68,6 +69,8 @@ const callables: Record<string, Runnable> = {
   testIntegration,
   notifyIntegration,
   aiDraft,
+  setupStatus,
+  saveSetupSecrets,
 } as unknown as Record<string, Runnable>;
 
 const HTTP_STATUS: Record<string, number> = {
@@ -216,6 +219,15 @@ app.post("/internal/tick", async (req: Request, res: Response) => {
 });
 
 const port = Number(env("PORT", "8080"));
-app.listen(port, "0.0.0.0", () => {
-  console.log(`server_ready port=${port} free_mode=${env("SERVER_RUNTIME", "0")}`);
-});
+
+// Values saved from the Configurazione page land in process.env before the
+// server accepts traffic, so the AI, storage and Instagram adapters see them.
+void hydrateSecrets()
+  .catch((error: unknown) => {
+    console.error("secrets_hydrate_failed", { message: (error as Error).message });
+  })
+  .finally(() => {
+    app.listen(port, "0.0.0.0", () => {
+      console.log(`server_ready port=${port} free_mode=${env("SERVER_RUNTIME", "0")}`);
+    });
+  });

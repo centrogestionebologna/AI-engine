@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowDown, ArrowRight, Film, GitBranch, ShieldCheck } from "lucide-react";
 import { LIMITS } from "@app/shared";
-import { appName, apiBaseUrl, isFirebaseConfigured } from "../lib/config";
+import { appName, isFirebaseConfigured, useApiBaseUrl } from "../lib/config";
 import { Badge, Card, buttonClasses } from "../components/ui";
 
 /**
@@ -74,9 +74,7 @@ const stages: Stage[] = [
       {
         name: "Client REST",
         kind: "adattatore",
-        text: apiBaseUrl
-          ? `Ogni azione passa da ${apiBaseUrl}/api/call/:nome. Se il backend non risponde, l'errore torna all'interfaccia.`
-          : "Nessun VITE_API_BASE_URL impostato: il client usa le Cloud Functions Firebase. Con la configurazione attuale serve il backend su Render.",
+        text: "Ogni azione passa da /api/call/:nome. L'URL del backend si imposta in Configurazione: se il backend non risponde, l'errore torna all'interfaccia.",
         where: "apps/web/src/lib/api.ts",
       },
       {
@@ -324,6 +322,7 @@ const integrations = [
 ];
 
 export function PipelineMapPage() {
+  const apiBaseUrl = useApiBaseUrl();
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -388,7 +387,7 @@ export function PipelineMapPage() {
         <Card className="p-4">
           <p className="text-xs font-medium text-muted">Backend</p>
           <p className="mt-1 truncate text-sm font-semibold">{apiBaseUrl ? "Render collegato" : "Non impostato"}</p>
-          <p className="mt-1 truncate text-xs text-muted">{apiBaseUrl || "VITE_API_BASE_URL mancante"}</p>
+          <p className="mt-1 truncate text-xs text-muted">{apiBaseUrl || "URL mancante: inseriscilo in Configurazione"}</p>
         </Card>
         <Card className="p-4">
           <p className="text-xs font-medium text-muted">Limiti tecnici</p>

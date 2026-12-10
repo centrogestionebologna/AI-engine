@@ -89,6 +89,15 @@ node functions/lib/server.js   # backend locale
 
 Se `VITE_API_BASE_URL` è vuoto, la webapp usa le Cloud Functions Firebase. Per lo stack gratuito va impostato.
 
+L'URL del backend si può anche incollare direttamente nell'app: **Configurazione → Backend: inserisci qui l'URL**.
+Il valore resta in `localStorage` di quel browser (chiave `ai-engine.backend.v1`) e non richiede una nuova build.
+Lo stesso vale per la config web Firebase (chiave `ai-engine.firebase.v1`).
+
+Anche le chiavi di AI, Instagram, storage, tick e notifiche si inseriscono dai form in **Configurazione**.
+Il backend le salva in `engineSecrets/config` su Firestore e le copia in `process.env` all'avvio: nessuna build e
+nessun passaggio dal pannello Render. Le regole Firestore negano ogni lettura dal browser.
+Su Render resta obbligatoria solo `FIREBASE_SERVICE_ACCOUNT_JSON`, perché serve al backend per aprire il database.
+
 ### Backend (Render, vedi `.env.example`)
 
 | Variabile | Uso |

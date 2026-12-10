@@ -1,39 +1,153 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { CircleAlert, ExternalLink } from "lucide-react";
-import { isFirebaseConfigured, firebaseConfig } from "../lib/config";
+import {
+  CheckCircle2,
+  CircleAlert,
+  Database,
+  ExternalLink,
+  Flame,
+  Instagram,
+  KeyRound,
+  Play,
+  Plug,
+  RefreshCw,
+  Save,
+  Server,
+  Timer,
+  Workflow as WorkflowIcon,
+} from "lucide-react";
+import {
+  clearBrowserFirebaseConfig,
+  firebaseConfig,
+  getApiBaseUrl,
+  getApiBaseUrlSource,
+  hasBrowserFirebaseConfig,
+  isFirebaseConfigured,
+  saveBrowserFirebaseConfig,
+  setApiBaseUrl,
+  useApiBaseUrl,
+} from "../lib/config";
+import { api, checkBackend, type SetupStatus } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { getFirebaseAuth } from "../lib/firebase";
 import { adminApi } from "../lib/admin-api";
 import { errorMessage } from "../lib/utils";
-import { Alert, Button, Card, buttonClasses } from "../components/ui";
+import { setupSections } from "../lib/setup-fields";
+import { createDefaultWorkflow, saveWorkflow } from "../lib/workflow";
+import { SetupKeyForm } from "../components/setup-key-form";
+import { Alert, Badge, Button, Card, Field, Input, Label, buttonClasses } from "../components/ui";
 
-const webVars = [
-  ["VITE_FIREBASE_API_KEY", "API key del progetto Firebase (web app)."],
-  ["VITE_FIREBASE_AUTH_DOMAIN", "Dominio di autenticazione, es. progetto.firebaseapp.com."],
-  ["VITE_FIREBASE_PROJECT_ID", "ID del progetto."],
-  ["VITE_FIREBASE_APP_ID", "App ID della web app."],
-  ["VITE_API_BASE_URL", "URL del backend su Render, es. https://reel-trial-api.onrender.com."],
-  ["VITE_FIREBASE_REGION", "Regione delle functions, default europe-west1."],
-  ["VITE_TURNSTILE_SITE_KEY", "Site key Cloudflare Turnstile (consigliata)."],
-];
+const sourceLabels = {
+  browser: "salvato in questo browser",
+  "runtime-config": "letto da runtime-config.json",
+  build: "letto dalla variabile di build VITE_API_BASE_URL",
+  none: "nessun URL impostato",
+} as const;
 
-const backendVars = [
-  ["FIREBASE_SERVICE_ACCOUNT_JSON", "Chiave JSON del service account Firebase, su una riga."],
-  ["APP_URL", "URL pubblico della webapp."],
-  ["STORAGE_ENDPOINT", "Endpoint S3 di Supabase Storage."],
-  ["STORAGE_BUCKET", "Nome del bucket, es. media."],
-  ["STORAGE_ACCESS_KEY_ID / SECRET", "Chiavi S3 generate in Supabase."],
-  ["IG_APP_ID / IG_REDIRECT_URI", "Instagram Login; il redirect punta a /instagram/callback."],
-  ["TICK_SECRET", "Password per il tick esterno che tiene sveglio il server."],
-  ["TASKS_SHARED_SECRET", "Firma il render interno (facoltativa)."],
-  ["BOOTSTRAP_ADMIN_EMAIL", "Email del primo amministratore."],
-];
+const emptyFirebaseForm = { apiKey: "", authDomain: "", projectId: "", appId: "" };
 
 export function SetupPage() {
   const { user } = useAuth();
+  const currentApiBaseUrl = useApiBaseUrl();
+  const [url, setUrl] = useState(currentApiBaseUrl);
+  const [urlBusy, setUrlBusy] = useState<"save" | "check" | null>(null);
+  const [urlFeedback, setUrlFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [status, setStatus] = useState<SetupStatus | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [firebaseForm, setFirebaseForm] = useState(emptyFirebaseForm);
+  const [firebaseError, setFirebaseError] = useState<string | null>(null);
+  const [workflowNote, setWorkflowNote] = useState<string | null>(null);
   const [booting, setBooting] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
+
+  const loadStatus = useCallback(async () => {
+    if (!getApiBaseUrl()) {
+      setStatus(null);
+      setStatusError(null);
+      return;
+    }
+    setStatusBusy(true);
+    try {
+      setStatus(await api.getSetupStatus());
+      setStatusError(null);
+    } catch (caught) {
+      setStatus(null);
+      setStatusError(errorMessage(caught));
+    } finally {
+      setStatusBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadStatus();
+  }, [currentApiBaseUrl, loadStatus]);
+
+  const configured = (key: string) => Boolean(status?.keys.find((item) => item.key === key)?.configured);
+
+  const saveBackendUrl = (event: FormEvent) => {
+    event.preventDefault();
+    const saved = setApiBaseUrl(url);
+    setUrl(saved);
+    setUrlFeedback({
+      ok: Boolean(saved),
+      text: saved
+        ? `URL salvato: ${saved}. Vale subito, senza ricaricare la pagina.`
+        : "URL rimosso. L'app usa apiBaseUrl di runtime-config.json o VITE_API_BASE_URL.",
+    });
+  };
+
+  const verifyBackend = async () => {
+    if (!getApiBaseUrl()) {
+      setUrlFeedback({ ok: false, text: "Prima salva l'URL del backend, poi verifica la connessione." });
+      return;
+    }
+    setUrlBusy("check");
+    setUrlFeedback(null);
+    try {
+      const health = await checkBackend();
+      setUrlFeedback({
+        ok: health.ok,
+        text: `${health.message} URL: ${health.url || "non impostato"}${
+          health.body ? ` · Risposta: ${health.body.slice(0, 300)}` : ""
+        }`,
+      });
+      if (health.ok) await loadStatus();
+    } catch (caught) {
+      setUrlFeedback({ ok: false, text: errorMessage(caught) });
+    } finally {
+      setUrlBusy(null);
+    }
+  };
+
+  const saveFirebase = (event: FormEvent) => {
+    event.preventDefault();
+    const missing = Object.entries(firebaseForm)
+      .filter(([, value]) => !value.trim())
+      .map(([key]) => key);
+    if (missing.length > 0) {
+      setFirebaseError(`Servono tutti e quattro i valori: mancano ${missing.join(", ")}.`);
+      return;
+    }
+    saveBrowserFirebaseConfig(firebaseForm);
+    setFirebaseError(null);
+    window.location.reload();
+  };
+
+  const prepareWorkflow = () => {
+    const activeAi = new Set<string>();
+    if (configured("OPENAI_API_KEY")) activeAi.add("chatgpt");
+    if (configured("ANTHROPIC_API_KEY")) activeAi.add("claude");
+    if (configured("GEMINI_API_KEY")) activeAi.add("gemini");
+    const next = createDefaultWorkflow();
+    next.nodes = next.nodes.map((node) => ({ ...node, connected: true, done: activeAi.has(node.provider) }));
+    saveWorkflow(next);
+    setWorkflowNote(
+      activeAi.size > 0
+        ? `Workflow creato con ${next.nodes.length} passi. Attivi in Esegui: ${Array.from(activeAi).join(", ")}.`
+        : "Workflow creato, ma nessuna chiave AI è impostata: i nodi AI restano in Solo test.",
+    );
+  };
 
   const bootstrap = async () => {
     setBooting(true);
@@ -56,10 +170,241 @@ export function SetupPage() {
           <p className="eyebrow">Configurazione</p>
           <h1 className="mt-2 text-3xl font-semibold">Configurazione del motore</h1>
           <p className="mt-3 text-sm text-muted">
-            Lo stack usa Firebase Spark (sessione automatica e database), un server Node su Render (funzioni e FFmpeg)
-            e Supabase Storage (video). Nessun servizio chiede una carta.
+            Inserisci i valori nei form: l'app li salva nel tuo database e il backend li usa subito. Restano fuori dal
+            repository. Lo stack usa Firebase Spark, un server Node su Render (funzioni e FFmpeg) e Supabase Storage
+            (video). Nessun servizio chiede una carta.
           </p>
         </div>
+
+        <Card className="p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              <KeyRound className="h-4 w-4" /> Stato del motore
+            </h2>
+            <Button variant="outline" size="sm" loading={statusBusy} onClick={() => void loadStatus()}>
+              <RefreshCw className="h-3.5 w-3.5" /> Aggiorna stato
+            </Button>
+          </div>
+          {!currentApiBaseUrl ? (
+            <p className="mt-2 text-xs text-muted">
+              Salva l'URL del backend qui sotto. Dopo, questa scheda mostra quali valori ci sono e quali mancano.
+            </p>
+          ) : null}
+          {status ? (
+            <div className="mt-3 flex flex-wrap gap-2 text-xs">
+              {setupSections.map((section) => {
+                const keys = section.fields.filter((field) => !field.optional).map((field) => field.key);
+                const present = keys.filter((key) => configured(key)).length;
+                return (
+                  <Badge key={section.id} tone={present === keys.length ? "success" : present > 0 ? "warn" : "neutral"}>
+                    {section.title}: {present}/{keys.length}
+                  </Badge>
+                );
+              })}
+              <span className="text-muted">
+                letto alle{" "}
+                {new Date(status.checkedAt).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}
+              </span>
+            </div>
+          ) : null}
+          {statusError ? (
+            <Alert tone="danger" title="Stato non leggibile">
+              <span className="break-words">{statusError}</span>
+              <p className="mt-1 text-[11px]">
+                Controlla che il backend risponda e che FIREBASE_SERVICE_ACCOUNT_JSON sia impostato su Render.
+              </p>
+            </Alert>
+          ) : null}
+          <p className="mt-3 text-[11px] text-muted">
+            I valori salvati dall'app finiscono in <code>engineSecrets/config</code> nel tuo Firestore. Le regole
+            Firestore bloccano la lettura dal browser: li legge solo il backend con le credenziali di servizio.
+          </p>
+        </Card>
+
+        <Card className="p-5">
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <Plug className="h-4 w-4" /> Backend: inserisci qui l'URL
+          </h2>
+          <p className="mt-1 text-xs text-muted">
+            È lo stesso valore di <code>VITE_API_BASE_URL</code> o di <code>apiBaseUrl</code> in{" "}
+            <code>runtime-config.json</code>. Lo salvi in questo browser e vale subito, senza rifare la build.
+          </p>
+          <form className="mt-3 space-y-2" onSubmit={saveBackendUrl}>
+            <Label htmlFor="api-base-url">URL del backend Render</Label>
+            <Input
+              id="api-base-url"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://reel-trial-api.onrender.com"
+              inputMode="url"
+              autoComplete="url"
+              spellCheck={false}
+            />
+            <p className="text-[11px] text-muted">
+              Lo trovi su Render → servizio <code>reel-trial-api</code> → in alto, sotto il nome. Non è un segreto.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" size="sm">
+                <Save className="h-3.5 w-3.5" /> Salva URL
+              </Button>
+              <Button type="button" variant="outline" size="sm" loading={urlBusy === "check"} onClick={() => void verifyBackend()}>
+                Verifica connessione
+              </Button>
+              {getApiBaseUrlSource() === "browser" ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setApiBaseUrl("");
+                    setUrl(getApiBaseUrl());
+                    setUrlFeedback({ ok: true, text: "URL salvato rimosso da questo browser." });
+                  }}
+                >
+                  Rimuovi URL salvato
+                </Button>
+              ) : null}
+            </div>
+          </form>
+          <p className="mt-3 text-[11px] text-muted">
+            URL attivo: <code>{currentApiBaseUrl || "nessuno"}</code> ({sourceLabels[getApiBaseUrlSource()]}).
+          </p>
+          {urlFeedback ? (
+            <Alert tone={urlFeedback.ok ? "success" : "danger"} title={urlFeedback.ok ? "Backend" : "Connessione non riuscita"}>
+              <span className="break-words">{urlFeedback.text}</span>
+            </Alert>
+          ) : null}
+        </Card>
+
+        <Card className="p-5">
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <Flame className="h-4 w-4" /> Firebase per il browser (login e lettura dati)
+          </h2>
+          <p className="mt-1 text-xs text-muted">
+            Firebase Console → Impostazioni progetto → Le tue app → Config. Incolla i quattro valori: l'app li salva in
+            questo browser, senza build. Sono valori pubblici, non segreti.
+          </p>
+          {isFirebaseConfigured ? (
+            <p className="mt-2 text-xs font-medium text-ok">Firebase risulta configurato e la sessione può partire.</p>
+          ) : (
+            <p className="mt-2 text-xs font-medium text-danger">
+              Firebase non è configurato: la sessione non parte. Compila il form e ricarica.
+            </p>
+          )}
+          <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={saveFirebase}>
+            <Field label="API key" htmlFor="fb-api-key" hint="Inizia con AIza.">
+              <Input
+                id="fb-api-key"
+                value={firebaseForm.apiKey}
+                onChange={(event) => setFirebaseForm({ ...firebaseForm, apiKey: event.target.value })}
+                placeholder={firebaseConfig.apiKey ? "•••••• già impostata" : "AIza…"}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </Field>
+            <Field label="Auth domain" htmlFor="fb-auth-domain" hint="Di solito <progetto>.firebaseapp.com.">
+              <Input
+                id="fb-auth-domain"
+                value={firebaseForm.authDomain}
+                onChange={(event) => setFirebaseForm({ ...firebaseForm, authDomain: event.target.value })}
+                placeholder="ai-engine-b31c0.firebaseapp.com"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </Field>
+            <Field label="Project ID" htmlFor="fb-project-id" hint="Il nome tecnico del progetto.">
+              <Input
+                id="fb-project-id"
+                value={firebaseForm.projectId}
+                onChange={(event) => setFirebaseForm({ ...firebaseForm, projectId: event.target.value })}
+                placeholder="ai-engine-b31c0"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </Field>
+            <Field label="App ID" htmlFor="fb-app-id" hint="Formato 1:1234567890:web:abcdef.">
+              <Input
+                id="fb-app-id"
+                value={firebaseForm.appId}
+                onChange={(event) => setFirebaseForm({ ...firebaseForm, appId: event.target.value })}
+                placeholder="1:1234567890:web:abcdef"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </Field>
+            <div className="flex flex-wrap gap-2 sm:col-span-2">
+              <Button type="submit" size="sm">
+                <Save className="h-3.5 w-3.5" /> Salva e ricarica
+              </Button>
+              {hasBrowserFirebaseConfig() ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    clearBrowserFirebaseConfig();
+                    window.location.reload();
+                  }}
+                >
+                  Rimuovi config salvata
+                </Button>
+              ) : null}
+              <a
+                href="https://console.firebase.google.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonClasses("ghost", "sm")}
+              >
+                Apri Firebase <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
+          </form>
+          {firebaseError ? <p className="mt-2 text-xs font-medium text-danger">{firebaseError}</p> : null}
+          <p className="mt-3 text-[11px] text-muted">
+            I valori si salvano in <code>ai-engine.firebase.v1</code> in questo browser. Su un altro browser o su un
+            telefono vanno inseriti di nuovo.
+          </p>
+        </Card>
+
+        {setupSections.map((section) => (
+          <Card className="p-5" key={section.id}>
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              {section.id === "ai" ? (
+                <KeyRound className="h-4 w-4" />
+              ) : section.id === "instagram" ? (
+                <Instagram className="h-4 w-4" />
+              ) : section.id === "storage" ? (
+                <Database className="h-4 w-4" />
+              ) : section.id === "engine" ? (
+                <Timer className="h-4 w-4" />
+              ) : (
+                <WorkflowIcon className="h-4 w-4" />
+              )}
+              {section.title}
+            </h2>
+            <p className="mt-1 text-xs text-muted">{section.description}</p>
+            <SetupKeyForm section={section} status={status} backendUrl={currentApiBaseUrl} onSaved={() => void loadStatus()} />
+          </Card>
+        ))}
+
+        <Card className="p-5">
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <Play className="h-4 w-4" /> Workflow in automatico
+          </h2>
+          <p className="mt-1 text-xs text-muted">
+            Crea la catena completa video → AI → Render → Instagram → metriche, collega tutti i passi e attiva in Esegui
+            i provider AI che hanno una chiave.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" variant="accent" onClick={prepareWorkflow}>
+              <WorkflowIcon className="h-3.5 w-3.5" /> Prepara il workflow
+            </Button>
+            <Link to="/" className={buttonClasses("outline", "sm")}>
+              Apri la mappa
+            </Link>
+          </div>
+          {workflowNote ? <p className="mt-2 text-xs font-medium text-ok">{workflowNote}</p> : null}
+        </Card>
 
         <Alert tone="neutral" title="Gratis, con limiti">
           Render spegne il servizio dopo 15 minuti senza richieste. Un cron esterno chiama <code>/internal/tick</code>{" "}
@@ -67,90 +412,89 @@ export function SetupPage() {
           L'analisi Instagram richiede l'approvazione di Meta: la verifica con documento la gestisci tu.
         </Alert>
 
-        {isFirebaseConfigured ? (
-          <Alert tone="success" title="Firebase è configurato">
-            La webapp può accedere. Se il backend non risponde, controlla i log del servizio Render.
-          </Alert>
-        ) : (
-          <Alert tone="warn" title="Firebase non è configurato">
-            Imposta le variabili VITE_FIREBASE_* e ricostruisci la webapp, oppure scrivi la config in{" "}
-            <code>apps/web/public/runtime-config.json</code>. Finché mancano, i dati non si possono leggere né scrivere.
-            <p className="mt-2 text-[11px]">
-              Mancano: {[!firebaseConfig.apiKey && "VITE_FIREBASE_API_KEY", !firebaseConfig.authDomain && "VITE_FIREBASE_AUTH_DOMAIN", !firebaseConfig.projectId && "VITE_FIREBASE_PROJECT_ID", !firebaseConfig.appId && "VITE_FIREBASE_APP_ID"].filter(Boolean).join(", ") || "nessuna (controlla il build)"}.
-            </p>
-          </Alert>
-        )}
-
         <Card className="p-5">
-          <h2 className="text-sm font-semibold">1. Firebase Spark (login e database)</h2>
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <Server className="h-4 w-4" /> 1. Render: crea il servizio (una volta sola)
+          </h2>
           <ol className="mt-3 list-decimal space-y-1.5 pl-4 text-xs text-muted">
-            <li>Crea un progetto su console.firebase.google.com. Tieni il piano Spark: non serve una carta.</li>
-            <li>Abilita Authentication e attiva il metodo <strong>Anonimo</strong>: la sessione parte da sola, senza login.</li>
-            <li>Crea Firestore in modalità produzione e pubblica le regole del repository.</li>
-            <li>Genera una chiave del service account e incollala in FIREBASE_SERVICE_ACCOUNT_JSON su Render.</li>
+            <li>
+              Apri{" "}
+              <a href="https://dashboard.render.com" target="_blank" rel="noopener noreferrer" className="text-brand underline underline-offset-2">
+                Render
+              </a>{" "}
+              → New → Web Service → collega il repository <code>centrogestionebologna/AI-engine</code>.
+            </li>
+            <li>Runtime Docker, piano Free, regione Frankfurt. Render legge <code>render.yaml</code> e il Dockerfile alla radice.</li>
+            <li>
+              In Environment metti <code>FIREBASE_SERVICE_ACCOUNT_JSON</code>: è l'unico valore che deve restare su
+              Render, perché il backend lo usa per leggere il database.
+            </li>
+            <li>Attendi il deploy, copia l'URL pubblico e incollalo nella scheda Backend qui sopra.</li>
+            <li>Tutti gli altri valori (AI, Instagram, storage, tick, notifiche) li gestisci dai form di questa pagina.</li>
           </ol>
-          <ul className="mt-3 space-y-2 text-xs">
-            {webVars.map(([name, description]) => (
-              <li key={name} className="rounded-lg border border-line bg-elevated/40 px-3 py-2">
-                <code className="text-fg">{name}</code>
-                <p className="text-muted">{description}</p>
-              </li>
-            ))}
-          </ul>
-        </Card>
-
-        <Card className="p-5">
-          <h2 className="text-sm font-semibold">2. Backend su Render (gratis, senza carta)</h2>
-          <p className="mt-1 text-xs text-muted">
-            Crea un Web Service dal repository con runtime Docker. Render legge il Dockerfile alla radice. Imposta le
-            variabili qui sotto e copia l'URL pubblico in VITE_API_BASE_URL.
+          <p className="mt-2 text-[11px] text-muted">
+            Per la chiave di servizio: Firebase Console → Impostazioni progetto → Account di servizio → Genera nuova
+            chiave privata. Incolla il JSON su una riga. Non condividerlo e non salvarlo nel repository.
           </p>
-          <ul className="mt-3 space-y-2 text-xs">
-            {backendVars.map(([name, description]) => (
-              <li key={name} className="rounded-lg border border-line bg-elevated/40 px-3 py-2">
-                <code className="text-fg">{name}</code>
-                <p className="text-muted">{description}</p>
-              </li>
-            ))}
-          </ul>
         </Card>
 
         <Card className="p-5">
-          <h2 className="text-sm font-semibold">3. Supabase Storage (video)</h2>
+          <h2 className="text-sm font-semibold">2. Firebase: progetto, login e database</h2>
           <ol className="mt-3 list-decimal space-y-1.5 pl-4 text-xs text-muted">
-            <li>Crea un progetto Supabase Free. Non serve una carta.</li>
-            <li>Crea un bucket privato <code>media</code>.</li>
-            <li>Genera una chiave S3 (Storage → S3 access keys) e incolla ID e secret su Render.</li>
-            <li>Imposta STORAGE_ENDPOINT con l'endpoint S3 del progetto e STORAGE_REGION con la sua regione.</li>
-            <li>Se l'upload dal browser fallisce, abilita le origini CORS del bucket per il dominio web.</li>
+            <li>Crea un progetto su console.firebase.google.com. Piano Spark: nessuna carta.</li>
+            <li>Authentication → Sign-in method → attiva <strong>Anonimo</strong>. La sessione parte da sola.</li>
+            <li>Firestore Database → Create database → modalità produzione. Pubblica le regole del repository.</li>
+            <li>Impostazioni progetto → Le tue app → Config: copia i quattro valori nel form Firebase qui sopra.</li>
+            <li>Account di servizio → Genera chiave privata: incolla il JSON in FIREBASE_SERVICE_ACCOUNT_JSON su Render.</li>
           </ol>
-          <p className="mt-2 text-xs text-muted">
-            Il piano Free accetta file fino a 50 MB. La webapp rifiuta i video più grandi.
-          </p>
         </Card>
 
         <Card className="p-5">
-          <h2 className="text-sm font-semibold">4. Coda e tick esterno</h2>
-          <p className="mt-1 text-xs text-muted">
-            Crea un cron gratuito (per esempio cron-job.org) che ogni minuto invia un POST a{" "}
-            <code>https://&lt;servizio&gt;.onrender.com/internal/tick</code> con header{" "}
-            <code>x-tick-secret</code>. Il tick tiene sveglio il server e pubblica i post dovuti.
-          </p>
+          <h2 className="text-sm font-semibold">3. Supabase: bucket e chiavi S3</h2>
+          <ol className="mt-3 list-decimal space-y-1.5 pl-4 text-xs text-muted">
+            <li>Crea un progetto Supabase Free. Nessuna carta.</li>
+            <li>Storage → New bucket → nome <code>media</code>, privato.</li>
+            <li>Storage → S3 access keys → Create key. Incolla ID e secret nel form Supabase qui sopra.</li>
+            <li>Copia endpoint S3 e regione: sono in Project Settings → Storage.</li>
+            <li>Se l'upload dal browser fallisce, abilita CORS del bucket per il dominio della webapp.</li>
+          </ol>
+        </Card>
+
+        <Card className="p-5">
+          <h2 className="text-sm font-semibold">4. Cron: tieni sveglio il backend</h2>
+          <ol className="mt-3 list-decimal space-y-1.5 pl-4 text-xs text-muted">
+            <li>
+              Apri{" "}
+              <a href="https://cron-job.org" target="_blank" rel="noopener noreferrer" className="text-brand underline underline-offset-2">
+                cron-job.org
+              </a>{" "}
+              → Create cronjob → ogni minuto.
+            </li>
+            <li>
+              URL: <code>{currentApiBaseUrl ? `${currentApiBaseUrl}/internal/tick` : "https://<servizio>.onrender.com/internal/tick"}</code>{" "}
+              con metodo POST.
+            </li>
+            <li>Header <code>x-tick-secret</code> con il valore di TICK_SECRET (il campo si genera nel form Motore).</li>
+            <li>La risposta deve essere <code>{`{"ok":true}`}</code>. Se è 401, il segreto non coincide.</li>
+          </ol>
         </Card>
 
         <Card className="p-5">
           <h2 className="text-sm font-semibold">5. Instagram e primo admin</h2>
           <ol className="mt-3 list-decimal space-y-1.5 pl-4 text-xs text-muted">
-            <li>Nell'app Meta imposta il redirect <code>https://&lt;servizio&gt;.onrender.com/instagram/callback</code>.</li>
-            <li>Completa la verifica e l'App Review con il tuo account, come hai indicato.</li>
-            <li>Imposta BOOTSTRAP_ADMIN_EMAIL e attiva il ruolo admin qui sotto.</li>
-            <li>Esci e rientra, poi apri /admin e carica il playbook.</li>
+            <li>Account Instagram Business o Creator: un account personale non può pubblicare con l'API.</li>
+            <li>
+              Meta for Developers → Create app → prodotto Instagram. Nel campo redirect incolla il valore di{" "}
+              <code>IG_REDIRECT_URI</code> generato nel form Instagram.
+            </li>
+            <li>Imposta IG_APP_ID e IG_APP_SECRET nel form. Completa App Review e verifica con documento.</li>
+            <li>Collega l'account da Impostazioni → Collega Instagram.</li>
+            <li>Scrivi la tua email in BOOTSTRAP_ADMIN_EMAIL e premi il pulsante qui sotto, poi esci e rientra.</li>
           </ol>
-
           {user ? (
             <div className="mt-3 rounded-xl border border-line bg-elevated/40 p-3">
               <p className="text-xs text-muted">
-                Sei collegato come {user.email}. Il pulsante funziona solo se l'email coincide con
+                Sei collegato come {user.email ?? "utente anonimo"}. Il pulsante funziona solo se l'email coincide con
                 BOOTSTRAP_ADMIN_EMAIL.
               </p>
               <Button variant="outline" size="sm" className="mt-2" loading={booting} onClick={() => void bootstrap()}>
@@ -161,18 +505,29 @@ export function SetupPage() {
           ) : (
             <p className="mt-3 text-xs text-muted">Accedi con l'email configurata per attivare il ruolo.</p>
           )}
-          <p className="mt-3 text-xs text-muted">
-            L'account admin resta utile solo per le impostazioni del motore e del playbook.
-          </p>
         </Card>
 
         <Card className="p-5">
-          <h2 className="text-sm font-semibold">6. Controlli finali</h2>
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <CheckCircle2 className="h-4 w-4" /> 6. Controlli finali
+          </h2>
           <ul className="mt-3 space-y-1.5 text-xs text-muted">
-            <li className="flex gap-1.5"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Aggiungi il dominio web alle origini CORS e ai domini autorizzati Firebase.</li>
-            <li className="flex gap-1.5"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Verifica che il bucket Supabase sia privato e che gli URL firmati scadano.</li>
-            <li className="flex gap-1.5"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Prova il tick e controlla i log Render per errori FFmpeg.</li>
-            <li className="flex gap-1.5"><CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Tieni la retention a 14 giorni: lo spazio gratuito è 1 GB.</li>
+            <li className="flex gap-1.5">
+              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Aggiungi il dominio web alle origini CORS e ai
+              domini autorizzati Firebase.
+            </li>
+            <li className="flex gap-1.5">
+              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Verifica che il bucket Supabase sia privato e che
+              gli URL firmati scadano.
+            </li>
+            <li className="flex gap-1.5">
+              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Premi Verifica sulla mappa: backend, Instagram e
+              chiavi AI devono risultare pronti.
+            </li>
+            <li className="flex gap-1.5">
+              <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Tieni la retention a 14 giorni: lo spazio
+              gratuito è 1 GB.
+            </li>
           </ul>
         </Card>
 

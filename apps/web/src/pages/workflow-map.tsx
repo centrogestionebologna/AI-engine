@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { LIMITS, TRANSFORMATION_LEVELS, validateVideoFile, validateVideoMeta, type Level } from "@app/shared";
 import { api, checkBackend, type BackendHealth, type IntegrationStatus, type IntegrationTestResult } from "../lib/api";
-import { apiBaseUrl, isFirebaseConfigured } from "../lib/config";
+import { isFirebaseConfigured, useApiBaseUrl } from "../lib/config";
 import { useAuth } from "../lib/auth";
 import { useIgAccount } from "../lib/queries";
 import {
@@ -90,7 +90,7 @@ function statusFor(node: WorkflowNode, readiness: Readiness, authError: string |
   if (node.provider === "render") {
     return readiness.backend
       ? { label: "URL impostato", tone: "success", blocking: false, hint: "Apri /health per verificare che il backend risponda." }
-      : { label: "Backend mancante", tone: "danger", blocking: true, hint: "Imposta VITE_API_BASE_URL o apiBaseUrl in runtime-config.json." };
+      : { label: "Backend mancante", tone: "danger", blocking: true, hint: "Apri Configurazione e incolla l'URL del backend Render. È lo stesso valore di VITE_API_BASE_URL o apiBaseUrl." };
   }
   if (node.provider === "instagram") {
     return readiness.instagram
@@ -129,7 +129,7 @@ function statusFor(node: WorkflowNode, readiness: Readiness, authError: string |
         label: "Backend mancante",
         tone: "warn",
         blocking: false,
-        hint: "L'adattatore esiste, ma senza VITE_API_BASE_URL o apiBaseUrl non può essere testato né eseguito.",
+        hint: "L'adattatore esiste, ma senza l'URL del backend non può essere testato né eseguito. Apri Configurazione e inseriscilo.",
       };
     }
     if (AI_PROVIDERS.has(definition.id)) {
@@ -153,7 +153,8 @@ function collectIssues(nodes: WorkflowNode[], readiness: Readiness, authError: s
   if (off > 0) issues.push(`${off} ${off === 1 ? "collegamento è spento" : "collegamenti sono spenti"}: la catena si interrompe.`);
   if (!readiness.firebase) issues.push("Firebase non è configurato: sessione e database non funzionano.");
   if (readiness.firebase && !readiness.session) issues.push(`Sessione Firebase non avviata. ${authError ?? ""}`.trim());
-  if (!readiness.backend) issues.push("Backend Render non impostato: upload, render e pubblicazione non partono.");
+  if (!readiness.backend)
+    issues.push("Backend non impostato: upload, render e pubblicazione non partono. Apri Configurazione e incolla l'URL.");
   if (nodes.some((node) => node.provider === "instagram") && !readiness.instagram) {
     issues.push("Instagram non è collegato: i Reel non possono essere pubblicati.");
   }
@@ -203,6 +204,7 @@ export function WorkflowMapPage() {
   const toast = useToast();
   const { error: authError } = useAuth();
   const { data: igAccount } = useIgAccount();
+  const apiBaseUrl = useApiBaseUrl();
   const [workflow, setWorkflow] = useState<Workflow>(() => loadWorkflow());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -390,7 +392,7 @@ export function WorkflowMapPage() {
             result: {
               ok: false,
               code: "missing_api_base",
-              message: "Manca VITE_API_BASE_URL o apiBaseUrl in runtime-config.json. Il test deve passare dal backend.",
+              message: "Manca l'URL del backend. Apri Configurazione e incollalo: il test deve passare dal backend.",
             },
           });
           return;
@@ -422,7 +424,7 @@ export function WorkflowMapPage() {
     if (!readiness.backend) {
       toast.push({
         title: "Backend non configurato",
-        description: "Manca VITE_API_BASE_URL o apiBaseUrl in runtime-config.json. Senza backend il login Instagram non può partire.",
+        description: "Senza URL del backend il login Instagram non può partire. Apri Configurazione e incollalo.",
         tone: "error",
       });
       return;
@@ -940,7 +942,7 @@ export function WorkflowMapPage() {
               <p className="mt-1.5 text-xs text-muted">
                 {readiness.backend
                   ? "Il backend non ha ancora risposto. Premi Ricontrolla."
-                  : "Imposta prima VITE_API_BASE_URL o apiBaseUrl in runtime-config.json."}
+                  : "Apri Configurazione e incolla l'URL del backend."}
               </p>
             )}
           </div>
@@ -1090,6 +1092,7 @@ function NodeDetailsContent({
   onRemove: () => void;
 }) {
   const Icon = definition.icon;
+  const apiBaseUrl = useApiBaseUrl();
   const automatic = hasAutomaticCheck(definition.id);
   const canVerify = definition.integration !== "guide" || definition.id === "freebuff";
   const isAiProvider = AI_PROVIDERS.has(definition.id);
@@ -1115,7 +1118,7 @@ function NodeDetailsContent({
             ? "Sì. Questo servizio fa già parte del pipeline attuale."
             : definition.integration === "adapter"
               ? !apiBaseUrl
-                ? "L'adattatore esiste nel codice, ma il backend non è configurato. Imposta VITE_API_BASE_URL o apiBaseUrl in runtime-config.json."
+                ? "L'adattatore esiste nel codice, ma il backend non è configurato. Apri Configurazione e incolla l'URL del backend Render."
                 : isAiProvider
                   ? node.done
                     ? "Sì. Durante Esegui questo provider genera brief, didascalie e hashtag, e li salva nel lotto."

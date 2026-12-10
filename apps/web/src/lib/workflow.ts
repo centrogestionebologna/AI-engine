@@ -161,8 +161,8 @@ export const providers: ProviderDefinition[] = [
         link: { label: "OpenAI API keys", href: "https://platform.openai.com/api-keys" },
       },
       {
-        title: "Salva la chiave su Render",
-        body: "Aggiungi il secret OPENAI_API_KEY al servizio backend. Non metterla nel repository.",
+        title: "Incolla la chiave nell'app",
+        body: "Apri Configurazione → Chiavi AI e incolla il valore in OPENAI_API_KEY. Il backend la usa subito, senza pannello Render.",
         env: ["OPENAI_API_KEY"],
       },
       {
@@ -195,8 +195,8 @@ export const providers: ProviderDefinition[] = [
         link: { label: "Anthropic Console", href: "https://console.anthropic.com/settings/keys" },
       },
       {
-        title: "Salva la chiave su Render",
-        body: "Aggiungi il secret ANTHROPIC_API_KEY al backend. Non condividerla e non salvarla nel repository.",
+        title: "Incolla la chiave nell'app",
+        body: "Apri Configurazione → Chiavi AI e incolla il valore in ANTHROPIC_API_KEY. Il backend la usa subito.",
         env: ["ANTHROPIC_API_KEY"],
       },
       {
@@ -229,8 +229,8 @@ export const providers: ProviderDefinition[] = [
         link: { label: "Google AI Studio", href: "https://aistudio.google.com/app/apikey" },
       },
       {
-        title: "Salva la chiave su Render",
-        body: "Aggiungi GEMINI_API_KEY ai secret del backend.",
+        title: "Incolla la chiave nell'app",
+        body: "Apri Configurazione → Chiavi AI e incolla il valore in GEMINI_API_KEY, poi premi Verifica con la chiave vera.",
         env: ["GEMINI_API_KEY"],
       },
       {
@@ -437,12 +437,12 @@ export const providers: ProviderDefinition[] = [
       },
       {
         title: "Imposta le variabili",
-        body: "Firebase, storage, Instagram, APP_URL e TICK_SECRET. Il backend legge tutto dall'ambiente.",
+        body: "Su Render resta solo FIREBASE_SERVICE_ACCOUNT_JSON. AI, storage, Instagram, APP_URL e TICK_SECRET si inseriscono dai form in Configurazione.",
         env: ["FIREBASE_SERVICE_ACCOUNT_JSON", "STORAGE_ENDPOINT", "APP_URL", "TICK_SECRET"],
       },
       {
         title: "Copia l'URL",
-        body: "Metti l'URL pubblico in VITE_API_BASE_URL su Cloudflare (oppure in runtime-config.json) e rifai la build.",
+        body: "Incolla l'URL pubblico nella pagina Configurazione dell'app (oppure in VITE_API_BASE_URL o runtime-config.json).",
         env: ["VITE_API_BASE_URL"],
       },
       {
@@ -476,8 +476,8 @@ export const providers: ProviderDefinition[] = [
         body: "Nel prodotto Instagram inserisci https://<servizio>.onrender.com/instagram/callback.",
       },
       {
-        title: "Salva le variabili su Render",
-        body: "IG_APP_ID, IG_APP_SECRET, IG_REDIRECT_URI e IG_TOKEN_ENC_KEY.",
+        title: "Salva i valori nei form",
+        body: "Apri Configurazione → Instagram, incolla ID e secret e premi Compila campi automatici per redirect e chiave di cifratura.",
         env: ["IG_APP_ID", "IG_APP_SECRET", "IG_REDIRECT_URI", "IG_TOKEN_ENC_KEY"],
       },
       {
@@ -546,8 +546,8 @@ export const providers: ProviderDefinition[] = [
         env: ["STORAGE_ACCESS_KEY_ID", "STORAGE_SECRET_ACCESS_KEY"],
       },
       {
-        title: "Salva su Render",
-        body: "Imposta STORAGE_ENDPOINT, STORAGE_BUCKET e STORAGE_REGION.",
+        title: "Incolla i valori nell'app",
+        body: "Apri Configurazione → Supabase Storage e inserisci endpoint, bucket, regione e chiavi.",
         env: ["STORAGE_ENDPOINT", "STORAGE_BUCKET", "STORAGE_REGION"],
       },
       {
@@ -587,7 +587,7 @@ export const providers: ProviderDefinition[] = [
       },
       {
         title: "Salva la config",
-        body: "Incolla i valori in apps/web/public/runtime-config.json, oppure nelle variabili VITE_FIREBASE_* di Cloudflare.",
+        body: "Incolla i quattro valori nel form Firebase di Configurazione. Vale subito in questo browser, senza build.",
         env: ["VITE_FIREBASE_API_KEY", "VITE_FIREBASE_AUTH_DOMAIN", "VITE_FIREBASE_PROJECT_ID", "VITE_FIREBASE_APP_ID"],
       },
     ],
@@ -645,7 +645,7 @@ export const providers: ProviderDefinition[] = [
       },
       {
         title: "Aggiungi l'header",
-        body: "x-tick-secret con lo stesso valore di TICK_SECRET su Render.",
+        body: "x-tick-secret con il TICK_SECRET generato in Configurazione → Motore e tick.",
         env: ["TICK_SECRET"],
       },
       {

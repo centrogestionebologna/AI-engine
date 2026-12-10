@@ -44,3 +44,5 @@ export { exportAccountData, deleteAccount, cleanupRetention, health } from "./ac
 export { integrationStatus, testIntegration, notifyIntegration } from "./integrations.js";
 
 export { aiDraft } from "./ai.js";
+
+export { setupStatus, saveSetupSecrets } from "./setup.js";
