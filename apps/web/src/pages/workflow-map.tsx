@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   CircleAlert,
   ExternalLink,
+  GitBranch,
   Link2,
   Link2Off,
   Loader2,
@@ -301,6 +302,12 @@ export function WorkflowMapPage() {
     commit(workflow.nodes.map((node) => (node.id === id ? { ...node, done: !node.done } : node)));
   };
 
+  const toggleParallel = (id: string) => {
+    const index = workflow.nodes.findIndex((node) => node.id === id);
+    if (index <= 0) return;
+    commit(workflow.nodes.map((node) => (node.id === id ? { ...node, parallel: !node.parallel } : node)));
+  };
+
   const moveNode = (id: string, direction: -1 | 1) => {
     const index = workflow.nodes.findIndex((node) => node.id === id);
     const target = index + direction;
@@ -518,6 +525,121 @@ export function WorkflowMapPage() {
     }
   };
 
+  const renderNodeCard = (node: WorkflowNode, index: number) => {
+    const definition = providerById[node.provider];
+    const status = statusFor(node, readiness, authError);
+    const Icon = definition.icon;
+    return (
+      <article
+        className={cn(
+          "relative rounded-2xl border bg-surface p-4 shadow-soft transition-colors",
+          selectedId === node.id && detailsOpen ? "border-brand ring-2 ring-brand/20" : "border-line",
+          !node.connected ? "opacity-60" : "",
+        )}
+      >
+        <div className="flex items-start gap-3">
+          <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", definition.accent)}>
+            <Icon className="h-5 w-5" />
+          </span>
+          <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openNode(node.id)}>
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+              {index + 1} · {categoryLabels[definition.category]}
+            </span>
+            <span className="mt-0.5 block text-sm font-semibold leading-snug">{definition.name}</span>
+            <span className="block text-xs text-muted">{definition.action}</span>
+          </button>
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              aria-label={`Azioni per ${definition.name}`}
+              aria-expanded={menuFor === node.id}
+              onClick={(event) => {
+                event.stopPropagation();
+                setMenuFor(menuFor === node.id ? null : node.id);
+              }}
+              className="rounded-lg p-1.5 text-muted hover:bg-elevated hover:text-fg"
+            >
+              <MoreVertical className="h-4 w-4" />
+            </button>
+            {menuFor === node.id ? (
+              <div
+                className="absolute right-0 top-9 z-20 w-48 rounded-xl border border-line bg-surface p-1 shadow-lift"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated"
+                  onClick={() => openNode(node.id)}
+                >
+                  <Settings2 className="h-3.5 w-3.5" /> Istruzioni
+                </button>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated"
+                  onClick={() => {
+                    toggleConnected(node.id);
+                    setMenuFor(null);
+                  }}
+                  disabled={index === 0}
+                >
+                  {node.connected ? <Link2Off className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+                  {node.connected ? "Scollega" : "Collega"}
+                </button>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated disabled:opacity-40"
+                  onClick={() => {
+                    moveNode(node.id, -1);
+                    setMenuFor(null);
+                  }}
+                  disabled={index === 0}
+                >
+                  <ArrowUp className="h-3.5 w-3.5" /> Sposta su
+                </button>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated disabled:opacity-40"
+                  onClick={() => {
+                    moveNode(node.id, 1);
+                    setMenuFor(null);
+                  }}
+                  disabled={index === workflow.nodes.length - 1}
+                >
+                  <ArrowDown className="h-3.5 w-3.5" /> Sposta giù
+                </button>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated disabled:opacity-40"
+                  onClick={() => {
+                    toggleParallel(node.id);
+                    setMenuFor(null);
+                  }}
+                  disabled={index === 0}
+                >
+                  {node.parallel ? <GitBranch className="h-3.5 w-3.5" /> : <GitBranch className="h-3.5 w-3.5" />}
+                  {node.parallel ? "Non più in parallelo" : "In parallelo al precedente"}
+                </button>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-danger hover:bg-danger/10"
+                  onClick={() => removeNode(node.id)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Rimuovi
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Badge tone={status.tone}>{status.label}</Badge>
+          {node.parallel ? <Badge tone="brand">In parallelo</Badge> : null}
+          {!node.connected ? <span className="text-[10px] text-muted">Collegamento spento</span> : null}
+        </div>
+        <p className="mt-2 text-xs text-muted">{status.hint}</p>
+      </article>
+    );
+  };
+
   const filteredProviders = providers.filter((provider) => {
     const query = search.trim().toLowerCase();
     if (!query) return true;
@@ -602,146 +724,62 @@ export function WorkflowMapPage() {
             </div>
           ) : null}
 
-          {workflow.nodes.map((node, index) => {
-            const definition = providerById[node.provider];
-            const status = statusFor(node, readiness, authError);
-            const Icon = definition.icon;
-            return (
-              <div key={node.id}>
-                {index > 0 ? (
-                  <div className="relative flex h-20 items-center justify-center">
-                    <div
-                      className={cn(
-                        "absolute inset-y-0 left-1/2 w-px -translate-x-1/2",
-                        node.connected ? "bg-line" : "border-l border-dashed border-line",
-                      )}
-                      aria-hidden="true"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => toggleConnected(node.id)}
-                      aria-label={node.connected ? "Scollega questo passo" : "Collega questo passo"}
-                      title={node.connected ? "Scollega" : "Collega"}
-                      className={cn(
-                        "relative z-10 flex h-9 w-9 items-center justify-center rounded-full border bg-surface shadow-soft",
-                        node.connected ? "border-brand/40 text-brand" : "border-line text-muted",
-                      )}
-                    >
-                      {node.connected ? <Link2 className="h-4 w-4" /> : <Link2Off className="h-4 w-4" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAddIndex(index)}
-                      aria-label="Aggiungi un elemento prima di questo passo"
-                      title="Aggiungi qui"
-                      className="absolute left-1/2 z-10 ml-6 flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-line bg-surface text-muted hover:border-brand hover:text-brand"
-                    >
-                      <Plus className="h-4 w-4" />
-                    </button>
-                  </div>
-                ) : null}
-
-                <article
-                  className={cn(
-                    "relative rounded-2xl border bg-surface p-4 shadow-soft transition-colors",
-                    selectedId === node.id && detailsOpen ? "border-brand ring-2 ring-brand/20" : "border-line",
-                    !node.connected ? "opacity-60" : "",
-                  )}
-                >
-                  <div className="flex items-start gap-3">
-                    <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", definition.accent)}>
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <button
-                      type="button"
-                      className="min-w-0 flex-1 text-left"
-                      onClick={() => openNode(node.id)}
-                    >
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
-                        {index + 1} · {categoryLabels[definition.category]}
-                      </span>
-                      <span className="mt-0.5 block text-sm font-semibold leading-snug">{definition.name}</span>
-                      <span className="block text-xs text-muted">{definition.action}</span>
-                    </button>
-                    <div className="relative shrink-0">
+          {(() => {
+            const groups: WorkflowNode[][] = [];
+            for (const n of workflow.nodes) {
+              if (n.parallel && groups.length > 0) groups[groups.length - 1].push(n);
+              else groups.push([n]);
+            }
+            return groups.map((group, groupIndex) => {
+              const firstIndex = workflow.nodes.findIndex((x) => x.id === group[0].id);
+              return (
+                <div key={group.map((n) => n.id).join("-")}>
+                  {groupIndex > 0 ? (
+                    <div className="relative flex h-20 items-center justify-center">
+                      <div
+                        className={cn(
+                          "absolute inset-y-0 left-1/2 w-px -translate-x-1/2",
+                          group[0].connected ? "bg-line" : "border-l border-dashed border-line",
+                        )}
+                        aria-hidden="true"
+                      />
                       <button
                         type="button"
-                        aria-label={`Azioni per ${definition.name}`}
-                        aria-expanded={menuFor === node.id}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setMenuFor(menuFor === node.id ? null : node.id);
-                        }}
-                        className="rounded-lg p-1.5 text-muted hover:bg-elevated hover:text-fg"
+                        onClick={() => toggleConnected(group[0].id)}
+                        aria-label={group[0].connected ? "Scollega questo passo" : "Collega questo passo"}
+                        title={group[0].connected ? "Scollega" : "Collega"}
+                        className={cn(
+                          "relative z-10 flex h-9 w-9 items-center justify-center rounded-full border bg-surface shadow-soft",
+                          group[0].connected ? "border-brand/40 text-brand" : "border-line text-muted",
+                        )}
                       >
-                        <MoreVertical className="h-4 w-4" />
+                        {group[0].connected ? <Link2 className="h-4 w-4" /> : <Link2Off className="h-4 w-4" />}
                       </button>
-                      {menuFor === node.id ? (
-                        <div
-                          className="absolute right-0 top-9 z-20 w-48 rounded-xl border border-line bg-surface p-1 shadow-lift"
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated"
-                            onClick={() => openNode(node.id)}
-                          >
-                            <Settings2 className="h-3.5 w-3.5" /> Istruzioni
-                          </button>
-                          <button
-                            type="button"
-                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated"
-                            onClick={() => {
-                              toggleConnected(node.id);
-                              setMenuFor(null);
-                            }}
-                            disabled={index === 0}
-                          >
-                            {node.connected ? <Link2Off className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
-                            {node.connected ? "Scollega" : "Collega"}
-                          </button>
-                          <button
-                            type="button"
-                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated disabled:opacity-40"
-                            onClick={() => {
-                              moveNode(node.id, -1);
-                              setMenuFor(null);
-                            }}
-                            disabled={index === 0}
-                          >
-                            <ArrowUp className="h-3.5 w-3.5" /> Sposta su
-                          </button>
-                          <button
-                            type="button"
-                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated disabled:opacity-40"
-                            onClick={() => {
-                              moveNode(node.id, 1);
-                              setMenuFor(null);
-                            }}
-                            disabled={index === workflow.nodes.length - 1}
-                          >
-                            <ArrowDown className="h-3.5 w-3.5" /> Sposta giù
-                          </button>
-                          <button
-                            type="button"
-                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-danger hover:bg-danger/10"
-                            onClick={() => removeNode(node.id)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" /> Rimuovi
-                          </button>
-                        </div>
-                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => setAddIndex(firstIndex)}
+                        aria-label="Aggiungi un elemento prima di questo passo"
+                        title="Aggiungi qui"
+                        className="absolute left-1/2 z-10 ml-6 flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-line bg-surface text-muted hover:border-brand hover:text-brand"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
                     </div>
+                  ) : null}
+                  <div className={cn("flex flex-wrap justify-center gap-4", group.length > 1 ? "items-stretch" : "")}>
+                    {group.map((node) => {
+                      const idx = workflow.nodes.findIndex((x) => x.id === node.id);
+                      return (
+                        <div key={node.id} className={cn("w-full", group.length > 1 ? "max-w-sm" : "max-w-2xl")}>
+                          {renderNodeCard(node, idx)}
+                        </div>
+                      );
+                    })}
                   </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <Badge tone={status.tone}>{status.label}</Badge>
-                    {!node.connected ? <span className="text-[10px] text-muted">Collegamento spento</span> : null}
-                  </div>
-                  <p className="mt-2 text-xs text-muted">{status.hint}</p>
-                </article>
-              </div>
-            );
-          })}
+                </div>
+              );
+            });
+          })()}
 
           <div className="relative mt-2 flex justify-center pt-2">
             <button

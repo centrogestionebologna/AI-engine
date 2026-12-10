@@ -59,6 +59,12 @@ const stages: Stage[] = [
         where: "/app/lotti/nuovo",
       },
       {
+        name: "Fonte social (automatica)",
+        kind: "adattatore",
+        text: "Post, metriche e commenti raccolti dai social entrano nel motore in parallelo al video sorgente. Serve un adattatore nel backend.",
+        where: "social-input (workflow)",
+      },
+      {
         name: "Generatore di varianti",
         kind: "motore",
         text: "Da livello e seme ricava zoom, rotazione, colore, temperatura, velocità, taglio e codifica. Stessi valori, stesso risultato.",

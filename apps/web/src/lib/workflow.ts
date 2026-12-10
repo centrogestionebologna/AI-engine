@@ -86,6 +86,8 @@ export interface WorkflowNode {
   connected: boolean;
   /** Passaggi seguiti e completati (per i servizi che non si possono verificare dal browser). */
   done: boolean;
+  /** Se vero, il nodo viene mostrato in parallelo al nodo precedente (stessa riga). */
+  parallel?: boolean;
 }
 
 export interface Workflow {
@@ -139,6 +141,31 @@ export const providers: ProviderDefinition[] = [
       {
         title: "Controlla l'anteprima",
         body: "Se il video non si legge, convertilo in MP4 H.264 e riprova.",
+      },
+    ],
+  },
+  {
+    id: "social-input",
+    name: "Info dai social",
+    category: "trigger",
+    action: "Raccoglie dati automaticamente",
+    description: "Post, metriche e commenti raccolti dai social per alimentare il motore in parallelo al video.",
+    icon: Globe,
+    accent: "bg-sky-500/10 text-sky-500",
+    optional: true,
+    integration: "guide",
+    steps: [
+      {
+        title: "Collega il social",
+        body: "Usa un adattatore per leggere post, metriche o commenti dai social (Instagram, TikTok, YouTube).",
+      },
+      {
+        title: "Estrai i dati",
+        body: "I dati raccolti entrano nel motore come seconda fonte, in parallelo al video sorgente.",
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Scrivi un adattatore nel backend che legga i dati e li passi al workflow.",
       },
     ],
   },
@@ -1427,8 +1454,8 @@ export const categoryIcon: Record<NodeCategory, LucideIcon> = {
   output: Globe,
 };
 
-function node(provider: ProviderId, connected = true): WorkflowNode {
-  return { id: randomId("node"), provider, connected, done: false };
+function node(provider: ProviderId, connected = true, parallel = false): WorkflowNode {
+  return { id: randomId("node"), provider, connected, done: false, parallel };
 }
 
 export function createDefaultWorkflow(): Workflow {
@@ -1455,6 +1482,7 @@ export function loadWorkflow(): Workflow {
         provider: item.provider,
         connected: item.connected !== false,
         done: item.done === true,
+        parallel: item.parallel === true,
       }));
     if (nodes.length === 0) return createDefaultWorkflow();
     return {
