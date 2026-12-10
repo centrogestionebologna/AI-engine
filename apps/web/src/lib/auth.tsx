@@ -71,12 +71,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     // Completa un accesso con redirect (telefono e computer).
-    getRedirectResult(auth).catch((caught: unknown) => {
-      const code = (caught as { code?: string }).code ?? "auth/error";
-      const rawMessage = caught instanceof Error ? caught.message : String(caught);
-      console.warn("redirect sign-in failed", caught);
-      if (!cancelled) setError(`${code}: ${rawMessage}`);
-    });
+    getRedirectResult(auth)
+      .then((result) => {
+        if (cancelled) return;
+        if (result?.user) {
+          setUser(toAuthUser(result.user));
+          setError(null);
+        }
+      })
+      .catch((caught: unknown) => {
+        const code = (caught as { code?: string }).code ?? "auth/error";
+        const rawMessage = caught instanceof Error ? caught.message : String(caught);
+        console.warn("redirect sign-in failed", caught);
+        if (!cancelled) setError(`${code}: ${rawMessage}`);
+      });
 
     return () => {
       cancelled = true;
