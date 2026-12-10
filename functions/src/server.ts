@@ -33,6 +33,8 @@ import {
   bootstrapAdmin,
 } from "./admin.js";
 import { adminPageProfileStats, savePageProfile } from "./studio.js";
+import { integrationStatus, notifyIntegration, testIntegration } from "./integrations.js";
+import { aiDraft } from "./ai.js";
 import { now } from "./lib/admin.js";
 import { env } from "./lib/env.js";
 
@@ -62,6 +64,10 @@ const callables: Record<string, Runnable> = {
   adminReviewPlaybookRule,
   adminSetRole,
   bootstrapAdmin,
+  integrationStatus,
+  testIntegration,
+  notifyIntegration,
+  aiDraft,
 } as unknown as Record<string, Runnable>;
 
 const HTTP_STATUS: Record<string, number> = {

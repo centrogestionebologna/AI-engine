@@ -33,6 +33,13 @@ const createBatchInput = z.object({
   title: z.string().trim().min(2).max(LIMITS.titleMaxChars),
   level: z.enum(["light", "medium", "strong"]),
   variantCount: z.number().int().min(3).max(LIMITS.maxVariantsPerBatch),
+  ai: z
+    .object({
+      brief: z.string().max(4_000).optional(),
+      captions: z.array(z.string().max(LIMITS.captionMaxChars)).max(LIMITS.maxVariantsPerBatch).optional(),
+      providers: z.array(z.string().max(40)).max(3).optional(),
+    })
+    .optional(),
   sourceVideo: z.object({
     fileName: z.string().min(1).max(200),
     duration: z.number().min(LIMITS.minDurationSeconds).max(LIMITS.maxDurationSeconds),
@@ -70,6 +77,9 @@ export const createBatch = onCall(
       // New batches use genome engine v2. Batches without this field stay on v1.
       engineVersion: 2,
       plan: null,
+      aiBrief: input.ai?.brief ?? null,
+      aiCaptions: input.ai?.captions ?? null,
+      aiProviders: input.ai?.providers ?? [],
     });
     await audit(uid, "batch_created", `Lotto ${batchRef.id} (${input.variantCount} varianti, livello ${input.level}).`);
 
@@ -168,6 +178,7 @@ async function generateBatch(batchId: string, uid: string): Promise<void> {
   const level = batchSnap.get("level") as Level;
   const count = Number(batchSnap.get("variantCount"));
   const seed = String(batchSnap.get("seed") ?? batchId);
+  const aiCaptions = (batchSnap.get("aiCaptions") as string[] | null) ?? [];
 
   try {
     await withTempDir(async (dir) => {
@@ -206,7 +217,7 @@ async function generateBatch(batchId: string, uid: string): Promise<void> {
               r2Key: null,
               thumbKey: null,
               status: "rendering",
-              caption: "",
+              caption: aiCaptions[index] ?? "",
               selected: false,
               durationSeconds: null,
               sizeBytes: null,

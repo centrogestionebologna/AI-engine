@@ -9,24 +9,29 @@ import {
   ExternalLink,
   Link2,
   Link2Off,
+  Loader2,
   MoreVertical,
   Play,
   Plus,
   RefreshCw,
   Search,
   Settings2,
+  ShieldCheck,
   Trash2,
   Workflow as WorkflowIcon,
   X,
 } from "lucide-react";
 import { LIMITS, TRANSFORMATION_LEVELS, validateVideoFile, validateVideoMeta, type Level } from "@app/shared";
-import { api } from "../lib/api";
+import { api, checkBackend, type BackendHealth, type IntegrationStatus, type IntegrationTestResult } from "../lib/api";
 import { apiBaseUrl, isFirebaseConfigured } from "../lib/config";
+import { useAuth } from "../lib/auth";
 import { useIgAccount } from "../lib/queries";
 import {
   categoryLabels,
   categoryOrder,
   createDefaultWorkflow,
+  integrationLabels,
+  integrationTones,
   loadWorkflow,
   makeNode,
   providerById,
@@ -37,7 +42,7 @@ import {
   type Workflow,
   type WorkflowNode,
 } from "../lib/workflow";
-import { cn, errorMessage, readVideoMeta } from "../lib/utils";
+import { cn, readVideoMeta } from "../lib/utils";
 import { Badge, Button, Card, Field, Input, Progress, Select, buttonClasses } from "../components/ui";
 import { Modal } from "../components/ui/modal";
 import { useToast } from "../components/ui/toast";
@@ -55,26 +60,47 @@ interface Readiness {
   firebase: boolean;
   backend: boolean;
   instagram: boolean;
+  session: boolean;
 }
 
-function statusFor(node: WorkflowNode, readiness: Readiness): NodeStatus {
+const NOTIFICATION_PROVIDERS = new Set(["slack", "discord", "telegram", "make", "n8n", "zapier"]);
+const AI_PROVIDERS = new Set(["chatgpt", "claude", "gemini"]);
+
+function technicalDetail(error: unknown): string {
+  if (error instanceof Error) {
+    const code = (error as Error & { code?: string }).code;
+    return `${error.name}${code ? ` [${code}]` : ""}: ${error.message}`;
+  }
+  return String(error);
+}
+
+function statusFor(node: WorkflowNode, readiness: Readiness, authError: string | null): NodeStatus {
   if (node.provider === "video") {
     return { label: "Pronto", tone: "success", blocking: false, hint: "Il primo nodo della catena." };
   }
   if (node.provider === "firebase") {
-    return readiness.firebase
-      ? { label: "Pronto", tone: "success", blocking: false, hint: "Sessione anonima e database disponibili." }
-      : { label: "Da configurare", tone: "danger", blocking: true, hint: "Mancano le variabili Firebase." };
+    if (!readiness.firebase) {
+      return { label: "Da configurare", tone: "danger", blocking: true, hint: "Mancano le variabili Firebase." };
+    }
+    if (!readiness.session) {
+      return { label: "Sessione fallita", tone: "danger", blocking: true, hint: authError ?? "Il login anonimo non è partito." };
+    }
+    return { label: "Pronto", tone: "success", blocking: false, hint: "Sessione anonima e database disponibili." };
   }
   if (node.provider === "render") {
     return readiness.backend
-      ? { label: "URL impostato", tone: "success", blocking: false, hint: "Il backend è configurato. Apri /health per verificare che risponda." }
-      : { label: "Backend mancante", tone: "danger", blocking: true, hint: "Imposta VITE_API_BASE_URL o runtime-config.json." };
+      ? { label: "URL impostato", tone: "success", blocking: false, hint: "Apri /health per verificare che il backend risponda." }
+      : { label: "Backend mancante", tone: "danger", blocking: true, hint: "Imposta VITE_API_BASE_URL o apiBaseUrl in runtime-config.json." };
   }
   if (node.provider === "instagram") {
     return readiness.instagram
       ? { label: "Collegato", tone: "success", blocking: false, hint: "Account Instagram collegato." }
       : { label: "Da collegare", tone: "danger", blocking: true, hint: "Collega un account Business o Creator." };
+  }
+  if (node.provider === "meta") {
+    return readiness.instagram
+      ? { label: "Funziona ora", tone: "success", blocking: false, hint: "La pagina è raggiungibile tramite l'account collegato." }
+      : { label: "Da collegare", tone: "warn", blocking: false, hint: "Collega prima Instagram; Meta Business Suite gestisce i permessi." };
   }
   if (node.provider === "cloudflare") {
     return { label: "Online", tone: "success", blocking: false, hint: "La webapp è servita dal Worker." };
@@ -87,18 +113,38 @@ function statusFor(node: WorkflowNode, readiness: Readiness): NodeStatus {
       ? { label: "Configurato", tone: "success", blocking: false, hint: "Passaggi segnati come completati." }
       : { label: "Da configurare", tone: "warn", blocking: false, hint: "Segui le istruzioni e segna il nodo." };
   }
+
   const definition = providerById[node.provider];
-  if (definition.optional) {
+  if (definition.integration === "guide") {
+    return {
+      label: "Serve adattatore",
+      tone: "warn",
+      blocking: false,
+      hint: "Questo servizio non è ancora eseguibile nel workflow: serve una funzione nel backend.",
+    };
+  }
+  if (definition.integration === "adapter") {
+    if (!readiness.backend) {
+      return {
+        label: "Backend mancante",
+        tone: "warn",
+        blocking: false,
+        hint: "L'adattatore esiste, ma senza VITE_API_BASE_URL o apiBaseUrl non può essere testato né eseguito.",
+      };
+    }
+    if (AI_PROVIDERS.has(definition.id)) {
+      return node.done
+        ? { label: "Attivo in Esegui", tone: "success", blocking: false, hint: "Durante Esegui genera brief e didascalie, poi li salva nel lotto." }
+        : { label: "Solo test", tone: "neutral", blocking: false, hint: "Non viene usato in Esegui. Apri il nodo e premi Attiva in Esegui per usarlo davvero." };
+    }
     return node.done
       ? { label: "Configurato", tone: "success", blocking: false, hint: "Passaggi segnati come completati." }
-      : { label: "Opzionale", tone: "neutral", blocking: false, hint: "Non blocca il workflow di base." };
+      : { label: "Adattatore pronto", tone: "brand", blocking: false, hint: "Il backend ha il test. Manca la chiave o la verifica." };
   }
-  return node.done
-    ? { label: "Configurato", tone: "success", blocking: false, hint: "Passaggi segnati come completati." }
-    : { label: "Da configurare", tone: "warn", blocking: false, hint: "Segui le istruzioni e segna il nodo." };
+  return { label: "Funziona ora", tone: "success", blocking: false, hint: "Fa parte del pipeline attuale." };
 }
 
-function collectIssues(nodes: WorkflowNode[], readiness: Readiness): string[] {
+function collectIssues(nodes: WorkflowNode[], readiness: Readiness, authError: string | null): string[] {
   const issues: string[] = [];
   if (!nodes.some((node) => node.provider === "video")) issues.push("Manca il nodo Video sorgente.");
   if (!nodes.some((node) => node.provider === "render")) issues.push("Manca il nodo Render FFmpeg.");
@@ -106,11 +152,18 @@ function collectIssues(nodes: WorkflowNode[], readiness: Readiness): string[] {
   const off = nodes.filter((node, index) => index > 0 && !node.connected).length;
   if (off > 0) issues.push(`${off} ${off === 1 ? "collegamento è spento" : "collegamenti sono spenti"}: la catena si interrompe.`);
   if (!readiness.firebase) issues.push("Firebase non è configurato: sessione e database non funzionano.");
+  if (readiness.firebase && !readiness.session) issues.push(`Sessione Firebase non avviata. ${authError ?? ""}`.trim());
   if (!readiness.backend) issues.push("Backend Render non impostato: upload, render e pubblicazione non partono.");
   if (nodes.some((node) => node.provider === "instagram") && !readiness.instagram) {
     issues.push("Instagram non è collegato: i Reel non possono essere pubblicati.");
   }
-  return issues;
+  const guides = nodes
+    .map((node) => providerById[node.provider])
+    .filter((definition) => definition.integration === "guide");
+  for (const definition of guides) {
+    issues.push(`${definition.name}: serve un adattatore nel backend. Non è eseguibile nel workflow.`);
+  }
+  return [...new Set(issues)];
 }
 
 function hasAutomaticCheck(provider: ProviderId): boolean {
@@ -120,7 +173,8 @@ function hasAutomaticCheck(provider: ProviderId): boolean {
     provider === "instagram" ||
     provider === "video" ||
     provider === "cloudflare" ||
-    provider === "metrics"
+    provider === "metrics" ||
+    provider === "meta"
   );
 }
 
@@ -147,8 +201,11 @@ function GuideLink({ href, children }: { href: string; children: ReactNode }) {
 export function WorkflowMapPage() {
   const navigate = useNavigate();
   const toast = useToast();
+  const { error: authError } = useAuth();
+  const { data: igAccount } = useIgAccount();
   const [workflow, setWorkflow] = useState<Workflow>(() => loadWorkflow());
-  const [selectedId, setSelectedId] = useState<string | null>(() => workflow.nodes[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [addIndex, setAddIndex] = useState<number | null>(null);
   const [search, setSearch] = useState("");
@@ -162,20 +219,30 @@ export function WorkflowMapPage() {
   const [variants, setVariants] = useState(5);
   const [runError, setRunError] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
+  const [runLabel, setRunLabel] = useState("Caricamento del video");
   const [creating, setCreating] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [backendHealth, setBackendHealth] = useState<BackendHealth | null>(null);
+  const [integrationStatus, setIntegrationStatus] = useState<IntegrationStatus | null>(null);
+  const [integrationError, setIntegrationError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ provider: string; result: IntegrationTestResult } | null>(null);
 
-  const { data: igAccount } = useIgAccount();
   const readiness: Readiness = {
     firebase: isFirebaseConfigured,
     backend: Boolean(apiBaseUrl),
     instagram: igAccount?.status === "connected",
+    session: !authError,
   };
 
   const selected = useMemo(
     () => workflow.nodes.find((node) => node.id === selectedId) ?? null,
     [workflow.nodes, selectedId],
   );
-  const issues = useMemo(() => collectIssues(workflow.nodes, readiness), [workflow.nodes, readiness]);
+  const issues = useMemo(
+    () => collectIssues(workflow.nodes, readiness, authError),
+    [workflow.nodes, readiness.firebase, readiness.backend, readiness.instagram, readiness.session, authError],
+  );
   const ready = issues.length === 0;
 
   useEffect(() => {
@@ -193,6 +260,13 @@ export function WorkflowMapPage() {
     setSavedAt(new Date().toISOString());
   };
 
+  const openNode = (id: string) => {
+    setSelectedId(id);
+    setTestResult(null);
+    setDetailsOpen(true);
+    setMenuFor(null);
+  };
+
   const addProvider = (provider: ProviderId) => {
     const at = addIndex ?? workflow.nodes.length;
     const next = [...workflow.nodes];
@@ -202,13 +276,18 @@ export function WorkflowMapPage() {
     setSelectedId(created.id);
     setAddIndex(null);
     setSearch("");
+    setTestResult(null);
+    setDetailsOpen(true);
   };
 
   const removeNode = (id: string) => {
     const index = workflow.nodes.findIndex((node) => node.id === id);
     const next = workflow.nodes.filter((node) => node.id !== id);
     commit(next);
-    if (selectedId === id) setSelectedId(next[Math.min(index, next.length - 1)]?.id ?? null);
+    if (selectedId === id) {
+      setSelectedId(next[Math.min(index, next.length - 1)]?.id ?? null);
+      setDetailsOpen(false);
+    }
     setMenuFor(null);
   };
 
@@ -235,23 +314,131 @@ export function WorkflowMapPage() {
     const next = createDefaultWorkflow();
     setWorkflow(next);
     saveWorkflow(next);
-    setSelectedId(next.nodes[0]?.id ?? null);
+    setSelectedId(null);
+    setDetailsOpen(false);
     setSavedAt(new Date().toISOString());
   };
 
+  const runChecks = async () => {
+    setVerifyOpen(true);
+    setChecking(true);
+    setIntegrationError(null);
+    try {
+      const health = await checkBackend();
+      setBackendHealth(health);
+      if (health.ok) {
+        try {
+          const status = await api.getIntegrationStatus();
+          setIntegrationStatus(status);
+        } catch (caught) {
+          setIntegrationError(technicalDetail(caught));
+        }
+      }
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const verifyNode = async () => {
+    if (!selected) return;
+    const definition = providerById[selected.provider];
+    setTesting(true);
+    setTestResult(null);
+    try {
+      if (definition.id === "firebase") {
+        const message = !readiness.firebase
+          ? "Mancano apiKey, authDomain, projectId o appId in runtime-config.json."
+          : authError
+            ? authError
+            : "Config web presente e sessione anonima attiva.";
+        setTestResult({
+          provider: definition.id,
+          result: { ok: readiness.firebase && !authError, code: authError ? "auth_error" : readiness.firebase ? "ok" : "missing_config", message },
+        });
+        return;
+      }
+
+      if (definition.id === "instagram") {
+        setTestResult({
+          provider: definition.id,
+          result: readiness.instagram
+            ? { ok: true, code: "connected", message: `Account @${igAccount?.username ?? ""} collegato. Token valido fino al ${igAccount?.expiresAt ?? "—"}.` }
+            : { ok: false, code: "not_connected", message: "Nessun account Instagram collegato. Apri Impostazioni e premi Collega Instagram." },
+        });
+        return;
+      }
+
+      if (definition.id === "render" || definition.id === "cron" || definition.id === "supabase") {
+        const health = await checkBackend();
+        setBackendHealth(health);
+        setTestResult({
+          provider: definition.id,
+          result: {
+            ok: health.ok,
+            code: health.status ? `http_${health.status}` : "backend_unreachable",
+            status: health.status ?? undefined,
+            message: `${health.message} URL: ${health.url || "non impostato"}${health.body ? ` Corpo: ${health.body.slice(0, 300)}` : ""}`,
+          },
+        });
+        return;
+      }
+
+      if (definition.integration === "adapter" && definition.testable) {
+        if (!readiness.backend) {
+          setTestResult({
+            provider: definition.id,
+            result: {
+              ok: false,
+              code: "missing_api_base",
+              message: "Manca VITE_API_BASE_URL o apiBaseUrl in runtime-config.json. Il test deve passare dal backend.",
+            },
+          });
+          return;
+        }
+        const result = await api.testIntegration(definition.id);
+        setTestResult({ provider: definition.id, result });
+        return;
+      }
+
+      setTestResult({
+        provider: definition.id,
+        result: {
+          ok: false,
+          code: "adapter_missing",
+          message: `${definition.name} non ha un adattatore nel backend. Variabili attese: ${(definition.env ?? []).join(", ") || "nessuna"}.`,
+        },
+      });
+    } catch (caught) {
+      setTestResult({
+        provider: definition.id,
+        result: { ok: false, code: "request_failed", message: technicalDetail(caught) },
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+
   const connectInstagram = async () => {
+    if (!readiness.backend) {
+      toast.push({
+        title: "Backend non configurato",
+        description: "Manca VITE_API_BASE_URL o apiBaseUrl in runtime-config.json. Senza backend il login Instagram non può partire.",
+        tone: "error",
+      });
+      return;
+    }
     setConnecting(true);
     try {
       await api.startInstagramAuth();
     } catch (caught) {
-      toast.push({ title: "Collegamento non riuscito", description: errorMessage(caught), tone: "error" });
+      toast.push({ title: "Collegamento non riuscito", description: technicalDetail(caught), tone: "error" });
       setConnecting(false);
     }
   };
 
   const startRun = () => {
     if (!ready) {
-      setVerifyOpen(true);
+      void runChecks();
       return;
     }
     setRunOpen(true);
@@ -259,25 +446,72 @@ export function WorkflowMapPage() {
 
   const runWorkflow = async () => {
     if (!file) {
-      setRunError("Scegli un video.");
+      setRunError("Nessun file selezionato: scegli un video MP4 o MOV.");
       return;
     }
     setCreating(true);
     setRunError(null);
     setProgress(0);
+    setRunLabel("Preparazione del lotto");
     try {
       const meta = await readVideoMeta(file);
       const errors = [...validateVideoFile(file), ...validateVideoMeta(meta)];
       if (errors.length > 0) throw new Error(errors[0]);
+      const cleanTitle = title.trim() || "Reel di prova";
+      const aiNodes = workflow.nodes.filter(
+        (node) => node.connected && node.done && AI_PROVIDERS.has(node.provider),
+      );
+      let ai: { brief?: string; captions?: string[]; providers?: string[] } | undefined;
+      if (aiNodes.length > 0) {
+        setRunLabel("Generazione AI in corso");
+        const draft = await api.aiDraft({
+          title: cleanTitle,
+          level,
+          variantCount: variants,
+          providers: aiNodes.map((node) => node.provider),
+        });
+        ai = { brief: draft.brief, captions: draft.captions, providers: draft.providers };
+        if (draft.warnings?.length) {
+          toast.push({
+            title: "AI completata con avvisi",
+            description: draft.warnings.join(" | "),
+            tone: "error",
+          });
+        }
+      }
+      setRunLabel("Caricamento del video");
       const batchId = await api.createBatch(
-        { file, meta, title: title.trim() || "Reel di prova", level, variantCount: variants },
+        { file, meta, title: cleanTitle, level, variantCount: variants, ai },
         setProgress,
       );
+      const notifications = workflow.nodes.filter((node) => node.connected && NOTIFICATION_PROVIDERS.has(node.provider));
+      if (notifications.length > 0) {
+        const results = await Promise.all(
+          notifications.map(async (node) => {
+            try {
+              return await api.notifyIntegration(
+                node.provider,
+                `AI-engine: workflow avviato per "${cleanTitle}". Lotto ${batchId}.`,
+              );
+            } catch (caught) {
+              return { ok: false, code: "request_failed", message: technicalDetail(caught) };
+            }
+          }),
+        );
+        const failed = results.filter((result) => !result.ok);
+        if (failed.length > 0) {
+          toast.push({
+            title: "Workflow avviato, ma una notifica non è partita",
+            description: failed.map((result) => `${result.code}: ${result.message}`).join(" | "),
+            tone: "error",
+          });
+        }
+      }
       toast.push({ title: "Workflow avviato", description: "Il backend sta generando le varianti.", tone: "success" });
       setRunOpen(false);
       navigate(`/app/lotti/${batchId}`);
     } catch (caught) {
-      setRunError(errorMessage(caught));
+      setRunError(technicalDetail(caught));
       setCreating(false);
     }
   };
@@ -295,11 +529,11 @@ export function WorkflowMapPage() {
           <p className="eyebrow">Workflow</p>
           <h1 className="mt-1 text-2xl font-semibold sm:text-3xl lg:text-4xl">Costruisci il tuo motore</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted">
-            Aggiungi AI e servizi, collegali in sequenza e ottieni il prodotto finale. Tutto da questa schermata.
+            Aggiungi AI e servizi, collegali in sequenza e ottieni il prodotto finale. Le istruzioni si aprono in una finestra.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setVerifyOpen(true)}>
+          <Button variant="outline" onClick={() => void runChecks()}>
             <CheckCircle2 className="h-4 w-4" /> Verifica
           </Button>
           <Button variant="accent" onClick={startRun}>
@@ -310,6 +544,7 @@ export function WorkflowMapPage() {
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <Badge tone={readiness.firebase ? "success" : "warn"}>Firebase {readiness.firebase ? "pronto" : "da configurare"}</Badge>
+        <Badge tone={readiness.session ? "success" : "danger"}>Sessione {readiness.session ? "attiva" : "fallita"}</Badge>
         <Badge tone={readiness.backend ? "success" : "warn"}>Backend {readiness.backend ? "pronto" : "da impostare"}</Badge>
         <Badge tone={readiness.instagram ? "success" : "warn"}>
           Instagram {readiness.instagram ? "collegato" : "da collegare"}
@@ -320,258 +555,230 @@ export function WorkflowMapPage() {
         </span>
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <section className="relative overflow-hidden rounded-3xl border border-line bg-surface">
-          <div
-            className="pointer-events-none absolute inset-0 opacity-60"
-            style={{
-              backgroundImage: "radial-gradient(rgb(var(--line)) 1px, transparent 1px)",
-              backgroundSize: "22px 22px",
-            }}
-            aria-hidden="true"
-          />
-          <div className="relative flex items-center justify-between gap-2 border-b border-line bg-surface/90 px-5 py-3 backdrop-blur">
-            <div className="flex min-w-0 items-center gap-2">
-              <WorkflowIcon className="h-4 w-4 shrink-0 text-muted" />
-              <input
-                aria-label="Nome del workflow"
-                value={workflow.name}
-                onChange={(event) => {
-                  const next = { ...workflow, name: event.target.value };
-                  setWorkflow(next);
-                  saveWorkflow(next);
-                }}
-                className="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-sm font-semibold focus:outline-none"
-              />
-            </div>
-            <Badge tone="neutral">{workflow.nodes.length} passi</Badge>
-          </div>
+      {authError ? (
+        <div className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-xs">
+          <p className="font-semibold text-danger">Sessione Firebase non avviata</p>
+          <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] text-danger">{authError}</pre>
+          <p className="mt-1 text-muted">Apri Firebase → Authentication → Sign-in method → Anonimo e attivalo.</p>
+        </div>
+      ) : null}
 
-          <div className="relative mx-auto w-full max-w-2xl px-4 py-8 sm:px-8">
-            {workflow.nodes.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-line bg-surface p-8 text-center">
-                <p className="text-sm font-medium">Il workflow è vuoto</p>
-                <p className="mt-1 text-xs text-muted">Aggiungi il primo elemento: di solito è il video sorgente.</p>
-                <Button variant="accent" className="mt-4" onClick={() => setAddIndex(0)}>
-                  <Plus className="h-4 w-4" /> Aggiungi il primo elemento
-                </Button>
-              </div>
-            ) : null}
-
-            {workflow.nodes.map((node, index) => {
-              const definition = providerById[node.provider];
-              const status = statusFor(node, readiness);
-              const Icon = definition.icon;
-              return (
-                <div key={node.id}>
-                  {index > 0 ? (
-                    <div className="relative flex h-20 items-center justify-center">
-                      <div
-                        className={cn(
-                          "absolute inset-y-0 left-1/2 w-px -translate-x-1/2",
-                          node.connected ? "bg-line" : "border-l border-dashed border-line",
-                        )}
-                        aria-hidden="true"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => toggleConnected(node.id)}
-                        aria-label={node.connected ? "Scollega questo passo" : "Collega questo passo"}
-                        title={node.connected ? "Scollega" : "Collega"}
-                        className={cn(
-                          "relative z-10 flex h-9 w-9 items-center justify-center rounded-full border bg-surface shadow-soft",
-                          node.connected ? "border-brand/40 text-brand" : "border-line text-muted",
-                        )}
-                      >
-                        {node.connected ? <Link2 className="h-4 w-4" /> : <Link2Off className="h-4 w-4" />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAddIndex(index)}
-                        aria-label="Aggiungi un elemento prima di questo passo"
-                        title="Aggiungi qui"
-                        className="absolute left-1/2 z-10 ml-6 flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-line bg-surface text-muted hover:border-brand hover:text-brand"
-                      >
-                        <Plus className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ) : null}
-
-                  <article
-                    className={cn(
-                      "relative rounded-2xl border bg-surface p-4 shadow-soft transition-colors",
-                      selectedId === node.id ? "border-brand ring-2 ring-brand/20" : "border-line",
-                      !node.connected ? "opacity-60" : "",
-                    )}
-                  >
-                    <div className="flex items-start gap-3">
-                      <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", definition.accent)}>
-                        <Icon className="h-5 w-5" />
-                      </span>
-                      <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setSelectedId(node.id)}>
-                        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
-                          {index + 1} · {categoryLabels[definition.category]}
-                        </span>
-                        <span className="mt-0.5 block text-sm font-semibold leading-snug">{definition.name}</span>
-                        <span className="block text-xs text-muted">{definition.action}</span>
-                      </button>
-                      <div className="relative shrink-0">
-                        <button
-                            type="button"
-                            aria-label={`Azioni per ${definition.name}`}
-                            aria-expanded={menuFor === node.id}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setMenuFor(menuFor === node.id ? null : node.id);
-                            }}
-                            className="rounded-lg p-1.5 text-muted hover:bg-elevated hover:text-fg"
-                          >
-                            <MoreVertical className="h-4 w-4" />
-                          </button>
-                          {menuFor === node.id ? (
-                            <div
-                              className="absolute right-0 top-9 z-20 w-48 rounded-xl border border-line bg-surface p-1 shadow-lift"
-                              onClick={(event) => event.stopPropagation()}
-                            >
-                              <button
-                                type="button"
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated"
-                                onClick={() => {
-                                  setSelectedId(node.id);
-                                  setMenuFor(null);
-                                }}
-                              >
-                                <Settings2 className="h-3.5 w-3.5" /> Istruzioni
-                              </button>
-                              <button
-                                type="button"
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated"
-                                onClick={() => {
-                                  toggleConnected(node.id);
-                                  setMenuFor(null);
-                                }}
-                                disabled={index === 0}
-                              >
-                                {node.connected ? <Link2Off className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
-                                {node.connected ? "Scollega" : "Collega"}
-                              </button>
-                              <button
-                                type="button"
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated disabled:opacity-40"
-                                onClick={() => {
-                                  moveNode(node.id, -1);
-                                  setMenuFor(null);
-                                }}
-                                disabled={index === 0}
-                              >
-                                <ArrowUp className="h-3.5 w-3.5" /> Sposta su
-                              </button>
-                              <button
-                                type="button"
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated disabled:opacity-40"
-                                onClick={() => {
-                                  moveNode(node.id, 1);
-                                  setMenuFor(null);
-                                }}
-                                disabled={index === workflow.nodes.length - 1}
-                              >
-                                <ArrowDown className="h-3.5 w-3.5" /> Sposta giù
-                              </button>
-                              <button
-                                type="button"
-                                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-danger hover:bg-danger/10"
-                                onClick={() => removeNode(node.id)}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" /> Rimuovi
-                              </button>
-                            </div>
-                          ) : null}
-                        </div>
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <Badge tone={status.tone}>{status.label}</Badge>
-                      {!node.connected ? <span className="text-[10px] text-muted">Collegamento spento</span> : null}
-                    </div>
-                    <p className="mt-2 text-xs text-muted">{status.hint}</p>
-                  </article>
-                </div>
-              );
-            })}
-
-            <div className="relative mt-2 flex justify-center pt-2">
-              <button
-                type="button"
-                onClick={() => setAddIndex(workflow.nodes.length)}
-                className="inline-flex items-center gap-2 rounded-full border border-dashed border-line bg-surface px-4 py-2 text-xs font-medium text-muted hover:border-brand hover:text-brand"
-              >
-                <Plus className="h-3.5 w-3.5" /> Aggiungi un passo
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <aside id="node-details" className="space-y-4 lg:sticky lg:top-20">
-          {selected ? (
-            <NodeDetails
-              node={selected}
-              definition={providerById[selected.provider]}
-              status={statusFor(selected, readiness)}
-              index={workflow.nodes.findIndex((node) => node.id === selected.id)}
-              total={workflow.nodes.length}
-              connecting={connecting}
-              onConnectInstagram={() => void connectInstagram()}
-              onToggleDone={() => toggleDone(selected.id)}
-              onToggleConnected={() => toggleConnected(selected.id)}
-              onMove={(direction) => moveNode(selected.id, direction)}
-              onRemove={() => removeNode(selected.id)}
+      <section className="relative mx-auto w-full max-w-3xl overflow-hidden rounded-3xl border border-line bg-surface">
+        <div
+          className="pointer-events-none absolute inset-0 opacity-60"
+          style={{
+            backgroundImage: "radial-gradient(rgb(var(--line)) 1px, transparent 1px)",
+            backgroundSize: "22px 22px",
+          }}
+          aria-hidden="true"
+        />
+        <div className="relative flex items-center justify-between gap-2 border-b border-line bg-surface/90 px-5 py-3 backdrop-blur">
+          <div className="flex min-w-0 items-center gap-2">
+            <WorkflowIcon className="h-4 w-4 shrink-0 text-muted" />
+            <input
+              aria-label="Nome del workflow"
+              value={workflow.name}
+              onChange={(event) => {
+                const next = { ...workflow, name: event.target.value };
+                setWorkflow(next);
+                saveWorkflow(next);
+              }}
+              className="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-sm font-semibold focus:outline-none"
             />
-          ) : (
-            <Card className="p-5">
-              <h2 className="text-sm font-semibold">Il workflow</h2>
-              <p className="mt-2 text-xs text-muted">
-                Seleziona un elemento sulla mappa per vedere le istruzioni. I collegamenti spenti interrompono la catena.
-              </p>
-              <div className="mt-4 space-y-2">
-                <Button variant="accent" className="w-full" onClick={startRun}>
-                  <Play className="h-4 w-4" /> Esegui il workflow
-                </Button>
-                <Button variant="outline" className="w-full" onClick={() => setVerifyOpen(true)}>
-                  <CheckCircle2 className="h-4 w-4" /> Verifica i collegamenti
-                </Button>
-                <Button variant="ghost" className="w-full" onClick={resetWorkflow}>
-                  <RefreshCw className="h-4 w-4" /> Ripristina il workflow iniziale
-                </Button>
-              </div>
-              <div className="mt-4 border-t border-line pt-3">
-                <Link to="/app/mappa-dettaglio" className="text-xs text-muted underline underline-offset-2 hover:text-fg">
-                  Vedi la mappa tecnica completa
-                </Link>
-              </div>
-            </Card>
-          )}
+          </div>
+          <Badge tone="neutral">{workflow.nodes.length} passi</Badge>
+        </div>
 
-          <Card className="p-4 text-xs text-muted">
-            <p className="font-medium text-fg">Stato del motore</p>
-            <ul className="mt-2 space-y-1.5">
-              <li className="flex items-center justify-between gap-2">
-                <span>Firebase</span>
-                <Badge tone={readiness.firebase ? "success" : "warn"}>{readiness.firebase ? "pronto" : "manca"}</Badge>
-              </li>
-              <li className="flex items-center justify-between gap-2">
-                <span>Backend</span>
-                <Badge tone={readiness.backend ? "success" : "warn"}>{readiness.backend ? "pronto" : "manca"}</Badge>
-              </li>
-              <li className="flex items-center justify-between gap-2">
-                <span>Instagram</span>
-                <Badge tone={readiness.instagram ? "success" : "warn"}>{readiness.instagram ? "collegato" : "manca"}</Badge>
-              </li>
-            </ul>
-            <p className="mt-3">
+        <div className="relative mx-auto w-full max-w-2xl px-4 py-8 sm:px-8">
+          {workflow.nodes.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-line bg-surface p-8 text-center">
+              <p className="text-sm font-medium">Il workflow è vuoto</p>
+              <p className="mt-1 text-xs text-muted">Aggiungi il primo elemento: di solito è il video sorgente.</p>
+              <Button variant="accent" className="mt-4" onClick={() => setAddIndex(0)}>
+                <Plus className="h-4 w-4" /> Aggiungi il primo elemento
+              </Button>
+            </div>
+          ) : null}
+
+          {workflow.nodes.map((node, index) => {
+            const definition = providerById[node.provider];
+            const status = statusFor(node, readiness, authError);
+            const Icon = definition.icon;
+            return (
+              <div key={node.id}>
+                {index > 0 ? (
+                  <div className="relative flex h-20 items-center justify-center">
+                    <div
+                      className={cn(
+                        "absolute inset-y-0 left-1/2 w-px -translate-x-1/2",
+                        node.connected ? "bg-line" : "border-l border-dashed border-line",
+                      )}
+                      aria-hidden="true"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => toggleConnected(node.id)}
+                      aria-label={node.connected ? "Scollega questo passo" : "Collega questo passo"}
+                      title={node.connected ? "Scollega" : "Collega"}
+                      className={cn(
+                        "relative z-10 flex h-9 w-9 items-center justify-center rounded-full border bg-surface shadow-soft",
+                        node.connected ? "border-brand/40 text-brand" : "border-line text-muted",
+                      )}
+                    >
+                      {node.connected ? <Link2 className="h-4 w-4" /> : <Link2Off className="h-4 w-4" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAddIndex(index)}
+                      aria-label="Aggiungi un elemento prima di questo passo"
+                      title="Aggiungi qui"
+                      className="absolute left-1/2 z-10 ml-6 flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-line bg-surface text-muted hover:border-brand hover:text-brand"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
+                ) : null}
+
+                <article
+                  className={cn(
+                    "relative rounded-2xl border bg-surface p-4 shadow-soft transition-colors",
+                    selectedId === node.id && detailsOpen ? "border-brand ring-2 ring-brand/20" : "border-line",
+                    !node.connected ? "opacity-60" : "",
+                  )}
+                >
+                  <div className="flex items-start gap-3">
+                    <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", definition.accent)}>
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 text-left"
+                      onClick={() => openNode(node.id)}
+                    >
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+                        {index + 1} · {categoryLabels[definition.category]}
+                      </span>
+                      <span className="mt-0.5 block text-sm font-semibold leading-snug">{definition.name}</span>
+                      <span className="block text-xs text-muted">{definition.action}</span>
+                    </button>
+                    <div className="relative shrink-0">
+                      <button
+                        type="button"
+                        aria-label={`Azioni per ${definition.name}`}
+                        aria-expanded={menuFor === node.id}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setMenuFor(menuFor === node.id ? null : node.id);
+                        }}
+                        className="rounded-lg p-1.5 text-muted hover:bg-elevated hover:text-fg"
+                      >
+                        <MoreVertical className="h-4 w-4" />
+                      </button>
+                      {menuFor === node.id ? (
+                        <div
+                          className="absolute right-0 top-9 z-20 w-48 rounded-xl border border-line bg-surface p-1 shadow-lift"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated"
+                            onClick={() => openNode(node.id)}
+                          >
+                            <Settings2 className="h-3.5 w-3.5" /> Istruzioni
+                          </button>
+                          <button
+                            type="button"
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated"
+                            onClick={() => {
+                              toggleConnected(node.id);
+                              setMenuFor(null);
+                            }}
+                            disabled={index === 0}
+                          >
+                            {node.connected ? <Link2Off className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+                            {node.connected ? "Scollega" : "Collega"}
+                          </button>
+                          <button
+                            type="button"
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated disabled:opacity-40"
+                            onClick={() => {
+                              moveNode(node.id, -1);
+                              setMenuFor(null);
+                            }}
+                            disabled={index === 0}
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" /> Sposta su
+                          </button>
+                          <button
+                            type="button"
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs hover:bg-elevated disabled:opacity-40"
+                            onClick={() => {
+                              moveNode(node.id, 1);
+                              setMenuFor(null);
+                            }}
+                            disabled={index === workflow.nodes.length - 1}
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" /> Sposta giù
+                          </button>
+                          <button
+                            type="button"
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-danger hover:bg-danger/10"
+                            onClick={() => removeNode(node.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Rimuovi
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <Badge tone={status.tone}>{status.label}</Badge>
+                    {!node.connected ? <span className="text-[10px] text-muted">Collegamento spento</span> : null}
+                  </div>
+                  <p className="mt-2 text-xs text-muted">{status.hint}</p>
+                </article>
+              </div>
+            );
+          })}
+
+          <div className="relative mt-2 flex justify-center pt-2">
+            <button
+              type="button"
+              onClick={() => setAddIndex(workflow.nodes.length)}
+              className="inline-flex items-center gap-2 rounded-full border border-dashed border-line bg-surface px-4 py-2 text-xs font-medium text-muted hover:border-brand hover:text-brand"
+            >
+              <Plus className="h-3.5 w-3.5" /> Aggiungi un passo
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <Card className="p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold">Stato del motore</p>
+            <p className="text-xs text-muted">
               {issues.length === 0 ? "Il workflow è pronto per partire." : `${issues.length} cose da sistemare prima di eseguire.`}
             </p>
-          </Card>
-        </aside>
-      </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => void runChecks()}>
+              <CheckCircle2 className="h-3.5 w-3.5" /> Verifica tecnica
+            </Button>
+            <Button variant="ghost" size="sm" onClick={resetWorkflow}>
+              <RefreshCw className="h-3.5 w-3.5" /> Ripristina
+            </Button>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Badge tone={readiness.firebase ? "success" : "warn"}>Firebase {readiness.firebase ? "pronto" : "manca"}</Badge>
+          <Badge tone={readiness.backend ? "success" : "warn"}>Backend {readiness.backend ? "pronto" : "manca"}</Badge>
+          <Badge tone={readiness.instagram ? "success" : "warn"}>Instagram {readiness.instagram ? "collegato" : "manca"}</Badge>
+          <Link to="/app/mappa-dettaglio" className="ml-auto text-xs text-muted underline underline-offset-2 hover:text-fg">
+            Mappa tecnica completa
+          </Link>
+        </div>
+      </Card>
 
       <Modal
         open={addIndex !== null}
@@ -579,7 +786,7 @@ export function WorkflowMapPage() {
           if (!open) setAddIndex(null);
         }}
         title="Aggiungi un elemento"
-        description="Scegli un ingresso, una AI, un servizio o un'uscita. Il nuovo passo entra dove hai premuto +."
+        description="Scegli un ingresso, una AI, un servizio o un'uscita. Il badge dice se è già eseguibile nel workflow."
         wide
       >
         <div className="space-y-4">
@@ -588,7 +795,7 @@ export function WorkflowMapPage() {
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Cerca ChatGPT, Instagram, Firebase…"
+              placeholder="Cerca ChatGPT, Instagram, Notion, Stripe…"
               className="pl-9"
               autoFocus
             />
@@ -616,6 +823,13 @@ export function WorkflowMapPage() {
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-medium">{provider.name}</span>
                           <span className="block text-xs text-muted">{provider.action}</span>
+                          <span className="mt-1 block">
+                            {AI_PROVIDERS.has(provider.id) ? (
+                              <Badge tone="neutral">Solo test / attivabile</Badge>
+                            ) : (
+                              <Badge tone={integrationTones[provider.integration]}>{integrationLabels[provider.integration]}</Badge>
+                            )}
+                          </span>
                         </span>
                         <Plus className="mt-1 h-4 w-4 shrink-0 text-muted" />
                       </button>
@@ -632,11 +846,15 @@ export function WorkflowMapPage() {
         open={verifyOpen}
         onOpenChange={setVerifyOpen}
         title="Verifica del workflow"
-        description="Controlla la catena e i servizi prima di eseguire."
+        description="Controlli tecnici reali: backend, chiavi e connessioni."
+        wide
         footer={
           <>
             <Button variant="ghost" onClick={() => setVerifyOpen(false)}>
               Chiudi
+            </Button>
+            <Button variant="outline" onClick={() => void runChecks()} loading={checking}>
+              <RefreshCw className="h-4 w-4" /> Ricontrolla
             </Button>
             {ready ? (
               <Button
@@ -652,35 +870,122 @@ export function WorkflowMapPage() {
           </>
         }
       >
-        {ready ? (
-          <div className="flex items-start gap-2 rounded-xl border border-ok/40 bg-ok/10 p-3 text-sm">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ok" />
-            <p>Il workflow è pronto. Puoi caricare un video e avviare la generazione.</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="flex items-start gap-2 rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm">
-              <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
-              <p>Ci sono cose da sistemare. Il workflow non parte finché restano.</p>
+        <div className="space-y-4">
+          {ready ? (
+            <div className="flex items-start gap-2 rounded-xl border border-ok/40 bg-ok/10 p-3 text-sm">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ok" />
+              <p>La catena è completa e i servizi obbligatori risultano pronti.</p>
             </div>
-            <ul className="space-y-2 text-sm">
-              {issues.map((issue) => (
-                <li key={issue} className="flex items-start gap-2 rounded-lg border border-line p-2.5">
-                  <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" />
-                  <span>{issue}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="flex flex-wrap gap-2">
-              <Link to="/app/configurazione" className={buttonClasses("outline", "sm")} onClick={() => setVerifyOpen(false)}>
-                <Settings2 className="h-3.5 w-3.5" /> Configurazione
-              </Link>
-              <Link to="/app/impostazioni" className={buttonClasses("outline", "sm")} onClick={() => setVerifyOpen(false)}>
-                <Link2 className="h-3.5 w-3.5" /> Instagram
-              </Link>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-start gap-2 rounded-xl border border-warn/40 bg-warn/10 p-3 text-sm">
+                <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+                <p>Il workflow non parte finché restano questi problemi.</p>
+              </div>
+              <ul className="space-y-2 text-sm">
+                {issues.map((issue) => (
+                  <li key={issue} className="flex items-start gap-2 rounded-lg border border-line p-2.5">
+                    <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" />
+                    <span>{issue}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
+          )}
+
+          <div className="rounded-xl border border-line p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold">Backend /health</p>
+              {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" /> : null}
+            </div>
+            {backendHealth ? (
+              <div className="mt-1.5 space-y-1">
+                <p className={cn("font-mono text-[11px]", backendHealth.ok ? "text-ok" : "text-danger")}>
+                  {backendHealth.ok ? "OK" : "ERRORE"} · HTTP {backendHealth.status ?? "—"} · {backendHealth.url || "URL non impostato"}
+                </p>
+                <pre className="whitespace-pre-wrap break-words font-mono text-[10px] text-muted">
+                  {backendHealth.message}
+                  {backendHealth.body ? `\n${backendHealth.body}` : ""}
+                </pre>
+              </div>
+            ) : (
+              <p className="mt-1.5 font-mono text-[11px] text-muted">Premi Ricontrolla per interrogare /health.</p>
+            )}
           </div>
-        )}
+
+          <div className="rounded-xl border border-line p-3">
+            <p className="text-xs font-semibold">Chiavi delle integrazioni</p>
+            {integrationError ? (
+              <pre className="mt-1.5 whitespace-pre-wrap break-words font-mono text-[10px] text-danger">{integrationError}</pre>
+            ) : integrationStatus ? (
+              <ul className="mt-2 space-y-1.5 text-xs">
+                {Object.entries(integrationStatus.providers).map(([id, provider]) => (
+                  <li key={id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-elevated/40 px-2.5 py-1.5">
+                    <span>{provider.label}</span>
+                    <span className="flex items-center gap-1.5">
+                      <Badge tone={provider.configured ? "success" : "warn"}>
+                        {provider.configured ? "chiave presente" : "manca chiave"}
+                      </Badge>
+                      <Badge tone={provider.adapter ? "brand" : "neutral"}>
+                        {provider.adapter ? "adattatore" : "solo guida"}
+                      </Badge>
+                    </span>
+                    {provider.missing.length > 0 ? (
+                      <code className="w-full font-mono text-[10px] text-muted">Mancano: {provider.missing.join(", ")}</code>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1.5 text-xs text-muted">
+                {readiness.backend
+                  ? "Il backend non ha ancora risposto. Premi Ricontrolla."
+                  : "Imposta prima VITE_API_BASE_URL o apiBaseUrl in runtime-config.json."}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Link to="/app/configurazione" className={buttonClasses("outline", "sm")} onClick={() => setVerifyOpen(false)}>
+              <Settings2 className="h-3.5 w-3.5" /> Configurazione
+            </Link>
+            <Link to="/app/impostazioni" className={buttonClasses("outline", "sm")} onClick={() => setVerifyOpen(false)}>
+              <Link2 className="h-3.5 w-3.5" /> Instagram
+            </Link>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={detailsOpen && Boolean(selected)}
+        onOpenChange={setDetailsOpen}
+        title={selected ? providerById[selected.provider].name : "Elemento"}
+        description={selected ? providerById[selected.provider].action : undefined}
+        wide
+        footer={
+          <Button variant="ghost" onClick={() => setDetailsOpen(false)}>
+            Chiudi
+          </Button>
+        }
+      >
+        {selected ? (
+          <NodeDetailsContent
+            node={selected}
+            definition={providerById[selected.provider]}
+            status={statusFor(selected, readiness, authError)}
+            index={workflow.nodes.findIndex((node) => node.id === selected.id)}
+            total={workflow.nodes.length}
+            connecting={connecting}
+            testing={testing}
+            testResult={testResult?.provider === selected.provider ? testResult.result : null}
+            onVerify={() => void verifyNode()}
+            onConnectInstagram={() => void connectInstagram()}
+            onToggleDone={() => toggleDone(selected.id)}
+            onToggleConnected={() => toggleConnected(selected.id)}
+            onMove={(direction) => moveNode(selected.id, direction)}
+            onRemove={() => removeNode(selected.id)}
+          />
+        ) : null}
       </Modal>
 
       <Modal
@@ -736,11 +1041,12 @@ export function WorkflowMapPage() {
               />
             </Field>
           </div>
-          {creating ? <Progress value={progress} label="Caricamento del video" /> : null}
+          {creating ? <Progress value={progress} label={runLabel} /> : null}
           {runError ? (
-            <p className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-xs font-medium text-danger" role="alert">
-              {runError}
-            </p>
+            <div className="rounded-xl border border-danger/40 bg-danger/10 p-3" role="alert">
+              <p className="text-xs font-semibold text-danger">Errore tecnico</p>
+              <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[10px] text-danger">{runError}</pre>
+            </div>
           ) : null}
           <p className="text-[11px] text-muted">
             Il video va nel bucket privato. La pubblicazione resta manuale: dopo la generazione scegli le varianti e
@@ -752,13 +1058,16 @@ export function WorkflowMapPage() {
   );
 }
 
-function NodeDetails({
+function NodeDetailsContent({
   node,
   definition,
   status,
   index,
   total,
   connecting,
+  testing,
+  testResult,
+  onVerify,
   onConnectInstagram,
   onToggleDone,
   onToggleConnected,
@@ -771,6 +1080,9 @@ function NodeDetails({
   index: number;
   total: number;
   connecting: boolean;
+  testing: boolean;
+  testResult: IntegrationTestResult | null;
+  onVerify: () => void;
   onConnectInstagram: () => void;
   onToggleDone: () => void;
   onToggleConnected: () => void;
@@ -779,27 +1091,90 @@ function NodeDetails({
 }) {
   const Icon = definition.icon;
   const automatic = hasAutomaticCheck(definition.id);
+  const canVerify = definition.integration !== "guide" || definition.id === "freebuff";
+  const isAiProvider = AI_PROVIDERS.has(definition.id);
 
   return (
-    <Card className="overflow-hidden">
-      <div className="border-b border-line p-5">
-        <div className="flex items-start gap-3">
-          <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", definition.accent)}>
-            <Icon className="h-5 w-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
-              Passo {index + 1} di {total} · {categoryLabels[definition.category]}
-            </p>
-            <h2 className="text-lg font-semibold">{definition.name}</h2>
-            <p className="text-xs text-muted">{definition.action}</p>
-          </div>
-          <Badge tone={status.tone}>{status.label}</Badge>
-        </div>
-        <p className="mt-3 text-xs text-muted">{definition.description}</p>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={cn("flex h-10 w-10 items-center justify-center rounded-xl", definition.accent)}>
+          <Icon className="h-5 w-5" />
+        </span>
+        <Badge tone={status.tone}>{status.label}</Badge>
+        <span className="text-[11px] text-muted">
+          Passo {index + 1} di {total}
+        </span>
       </div>
 
-      <div className="space-y-2 p-5">
+      <p className="text-xs text-muted">{definition.description}</p>
+
+      <div className="rounded-xl border border-line bg-elevated/30 p-3 text-xs">
+        <p className="font-semibold">Può funzionare nel workflow?</p>
+        <p className="mt-1 text-muted">
+          {definition.integration === "native"
+            ? "Sì. Questo servizio fa già parte del pipeline attuale."
+            : definition.integration === "adapter"
+              ? !apiBaseUrl
+                ? "L'adattatore esiste nel codice, ma il backend non è configurato. Imposta VITE_API_BASE_URL o apiBaseUrl in runtime-config.json."
+                : isAiProvider
+                  ? node.done
+                    ? "Sì. Durante Esegui questo provider genera brief, didascalie e hashtag, e li salva nel lotto."
+                    : "Solo test. Il nodo non viene usato in Esegui. Premi Attiva in Esegui per generare davvero brief e didascalie."
+                  : "Sì, il backend ha un adattatore per il test. Servono la chiave e la verifica."
+              : "Non ancora. Questo servizio è solo un connettore descritto: per eseguirlo nel workflow serve scrivere un adattatore nel backend."}
+        </p>
+        {definition.env?.length ? (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {definition.env.map((name) => (
+              <code key={name} className="rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-fg">
+                {name}
+              </code>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {canVerify ? (
+          <Button variant="outline" size="sm" onClick={onVerify} loading={testing}>
+            <ShieldCheck className="h-3.5 w-3.5" /> Verifica adesso
+          </Button>
+        ) : null}
+        {definition.id === "instagram" ? (
+          <Button variant="primary" size="sm" loading={connecting} onClick={onConnectInstagram}>
+            <Link2 className="h-3.5 w-3.5" /> {status.label === "Collegato" ? "Ricollega" : "Collega Instagram"}
+          </Button>
+        ) : null}
+        {definition.id === "video" ? (
+          <Link to="/app/lotti/nuovo" className={buttonClasses("primary", "sm")}>
+            <Play className="h-3.5 w-3.5" /> Apri Nuovo lotto
+          </Link>
+        ) : null}
+        {definition.id === "firebase" || definition.id === "render" ? (
+          <Link to="/app/configurazione" className={buttonClasses("outline", "sm")}>
+            <Settings2 className="h-3.5 w-3.5" /> Configurazione
+          </Link>
+        ) : null}
+      </div>
+
+      {testResult ? (
+        <div
+          className={cn(
+            "rounded-xl border p-3",
+            testResult.ok ? "border-ok/40 bg-ok/10" : "border-danger/40 bg-danger/10",
+          )}
+        >
+          <p className={cn("font-mono text-[10px] font-semibold", testResult.ok ? "text-ok" : "text-danger")}>
+            {testResult.code}
+            {testResult.status ? ` · HTTP ${testResult.status}` : ""}
+          </p>
+          <pre className={cn("mt-1 whitespace-pre-wrap break-words font-mono text-[10px]", testResult.ok ? "text-ok" : "text-danger")}>
+            {testResult.message}
+          </pre>
+        </div>
+      ) : null}
+
+      <div className="space-y-2">
         <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Istruzioni guidate</p>
         <ol className="space-y-2">
           {definition.steps.map((step, stepIndex) => (
@@ -828,51 +1203,46 @@ function NodeDetails({
         </ol>
       </div>
 
-      <div className="space-y-2 border-t border-line p-5">
-        {definition.id === "instagram" ? (
-          <Button variant="primary" className="w-full" loading={connecting} onClick={onConnectInstagram}>
-            <Link2 className="h-4 w-4" /> {status.label === "Collegato" ? "Ricollega Instagram" : "Collega Instagram"}
-          </Button>
-        ) : null}
-        {definition.id === "video" ? (
-          <Link to="/app/lotti/nuovo" className={buttonClasses("primary", "md", "w-full")}>
-            <Play className="h-4 w-4" /> Apri Nuovo lotto
-          </Link>
-        ) : null}
-        {definition.id === "firebase" || definition.id === "render" ? (
-          <Link to="/app/configurazione" className={buttonClasses("outline", "md", "w-full")}>
-            <Settings2 className="h-4 w-4" /> Apri configurazione
-          </Link>
-        ) : null}
-
-        {!automatic ? (
-          <Button variant={node.done ? "soft" : "outline"} className="w-full" onClick={onToggleDone}>
-            <Check className="h-4 w-4" /> {node.done ? "Segnato come configurato" : "Segna come configurato"}
-          </Button>
-        ) : (
-          <p className="text-[11px] text-muted">
-            {status.blocking
-              ? "Questo nodo blocca il workflow finché il servizio non è pronto."
-              : "Lo stato è controllato dalla app, non devi segnarlo a mano."}
+      {isAiProvider ? (
+        <div
+          className={cn(
+            "rounded-xl border p-3",
+            node.done ? "border-ok/40 bg-ok/10" : "border-line bg-elevated/30",
+          )}
+        >
+          <p className="text-xs font-semibold">{node.done ? "Attivo in Esegui" : "Solo test"}</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted">
+            {node.done
+              ? "Durante Esegui il backend usa questo provider. Il brief e le didascalie vanno nel lotto."
+              : "Non viene usato in Esegui. Il pulsante Verifica controlla solo la chiave."}
           </p>
-        )}
-
-        <div className="grid grid-cols-2 gap-2 pt-1">
-          <Button variant="ghost" size="sm" onClick={onToggleConnected} disabled={index === 0}>
-            {node.connected ? <Link2Off className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
-            {node.connected ? "Scollega" : "Collega"}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={onRemove}>
-            <Trash2 className="h-3.5 w-3.5" /> Rimuovi
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => onMove(-1)} disabled={index === 0}>
-            <ArrowUp className="h-3.5 w-3.5" /> Su
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => onMove(1)} disabled={index === total - 1}>
-            <ArrowDown className="h-3.5 w-3.5" /> Giù
+          <Button variant={node.done ? "soft" : "primary"} className="mt-2 w-full" onClick={onToggleDone}>
+            <Check className="h-4 w-4" /> {node.done ? "Disattiva in Esegui" : "Attiva in Esegui"}
           </Button>
         </div>
+      ) : null}
+
+      {!automatic && definition.integration !== "guide" && !isAiProvider ? (
+        <Button variant={node.done ? "soft" : "outline"} className="w-full" onClick={onToggleDone}>
+          <Check className="h-4 w-4" /> {node.done ? "Segnato come configurato" : "Segna come configurato"}
+        </Button>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-2 border-t border-line pt-3">
+        <Button variant="ghost" size="sm" onClick={onToggleConnected} disabled={index === 0}>
+          {node.connected ? <Link2Off className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+          {node.connected ? "Scollega" : "Collega"}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onRemove}>
+          <Trash2 className="h-3.5 w-3.5" /> Rimuovi
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => onMove(-1)} disabled={index === 0}>
+          <ArrowUp className="h-3.5 w-3.5" /> Su
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => onMove(1)} disabled={index === total - 1}>
+          <ArrowDown className="h-3.5 w-3.5" /> Giù
+        </Button>
       </div>
-    </Card>
+    </div>
   );
 }

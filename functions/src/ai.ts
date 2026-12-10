@@ -1,0 +1,301 @@
+import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { z } from "zod";
+import { LIMITS } from "@app/shared";
+import { REGION, env } from "./lib/env.js";
+import { enforceRateLimit, requireUid } from "./lib/admin.js";
+
+const AI_PROVIDERS = ["chatgpt", "claude", "gemini"] as const;
+type AiProvider = (typeof AI_PROVIDERS)[number];
+
+const LABELS: Record<AiProvider, string> = {
+  chatgpt: "OpenAI (ChatGPT)",
+  claude: "Anthropic (Claude)",
+  gemini: "Google Gemini",
+};
+
+const KEYS: Record<AiProvider, string> = {
+  chatgpt: "OPENAI_API_KEY",
+  claude: "ANTHROPIC_API_KEY",
+  gemini: "GEMINI_API_KEY",
+};
+
+const LEVEL_LABELS: Record<string, string> = {
+  light: "leggero",
+  medium: "medio",
+  strong: "forte",
+};
+
+const aiDraftInput = z.object({
+  title: z.string().trim().min(2).max(LIMITS.titleMaxChars),
+  level: z.enum(["light", "medium", "strong"]),
+  variantCount: z.number().int().min(3).max(LIMITS.maxVariantsPerBatch),
+  providers: z.array(z.enum(AI_PROVIDERS)).min(1).max(AI_PROVIDERS.length),
+});
+
+class AiError extends Error {
+  code: string;
+  status?: number;
+
+  constructor(code: string, message: string, status?: number) {
+    super(message);
+    this.name = "AiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+/** Real check used by the Verify button: one small text generation per provider. */
+export async function testAiProvider(provider: AiProvider) {
+  try {
+    const text = await callProvider(provider, "Rispondi con una sola parola: OK.");
+    return {
+      ok: true,
+      code: "ok",
+      message: `${LABELS[provider]}: risposta ricevuta (${text.trim().slice(0, 80)}).`,
+    };
+  } catch (error) {
+    const caught = error as AiError;
+    return {
+      ok: false,
+      code: caught.code ?? "ai_error",
+      status: caught.status,
+      message: caught.message,
+    };
+  }
+}
+
+/**
+ * Real AI step for the Execute button.
+ *
+ * The active nodes are used in this order: ChatGPT writes the brief, Claude writes
+ * the captions, Gemini writes the hashtags. If a provider fails, the next active
+ * provider takes that role. The result goes into the batch and the generated
+ * captions become the captions of the rendered variants.
+ */
+export const aiDraft = onCall({ region: REGION, timeoutSeconds: 180 }, async (request) => {
+  const uid = requireUid(request);
+  await enforceRateLimit(uid, "aiDraft", 20, 3600);
+  return draftWithAi(aiDraftInput.parse(request.data));
+});
+
+export async function draftWithAi(input: z.infer<typeof aiDraftInput>) {
+  const requested = Array.from(new Set(input.providers));
+  const available = requested.filter((provider) => Boolean(env(KEYS[provider])));
+  if (available.length === 0) {
+    const missing = requested.map((provider) => KEYS[provider]).join(", ");
+    throw new HttpsError(
+      "failed-precondition",
+      `Nessuna chiave AI configurata. Mancano: ${missing}. Aggiungile su Render e riprova.`,
+    );
+  }
+
+  const errors: string[] = [];
+  const used = new Set<AiProvider>();
+  const base = [
+    `Sei un editor di contenuti Instagram e lavori in italiano.`,
+    `Titolo del lotto: "${input.title}".`,
+    `Livello di variazione: ${LEVEL_LABELS[input.level] ?? input.level}.`,
+    `Numero di varianti: ${input.variantCount}.`,
+  ].join(" ");
+
+  const brief = await firstSuccess(
+    prefer(available, ["chatgpt", "claude", "gemini"]),
+    () => `${base} Scrivi un brief operativo di massimo due frasi. Spiega il taglio creativo e il pubblico. Rispondi solo con il testo, senza titoli.`,
+    errors,
+    used,
+  );
+  const captions = await firstSuccess(
+    prefer(available, ["claude", "chatgpt", "gemini"]),
+    () =>
+      `${base} Scrivi ${input.variantCount} didascalie Instagram distinte, ognuna di massimo 180 caratteri. Metti una riga con soli tre trattini (---) tra una didascalia e l'altra. Non numerarle e non aggiungere altro testo.`,
+    errors,
+    used,
+  );
+  const hashtags = await firstSuccess(
+    prefer(available, ["gemini", "chatgpt", "claude"]),
+    () => `${base} Scrivi 10 hashtag pertinenti in italiano, separati da uno spazio. Rispondi solo con gli hashtag.`,
+    errors,
+    used,
+  );
+
+  if (!captions) {
+    throw new HttpsError(
+      "failed-precondition",
+      `Nessun provider AI ha generato le didascalie. ${Array.from(new Set(errors)).join(" | ")}`,
+    );
+  }
+
+  const cleanBrief = (brief?.text ?? "").trim().slice(0, 3_000);
+  const tags = (hashtags?.text ?? "")
+    .split(/\s+/)
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.startsWith("#"))
+    .slice(0, 12)
+    .join(" ");
+  const baseCaptions = splitCaptions(captions?.text ?? "", input.variantCount, input.title);
+  const finalCaptions = baseCaptions.map((caption) => {
+    if (!tags) return caption;
+    const combined = `${caption}\n\n${tags}`;
+    return combined.length <= LIMITS.captionMaxChars ? combined : caption;
+  });
+
+  return {
+    brief: cleanBrief,
+    captions: finalCaptions,
+    hashtags: tags,
+    providers: Array.from(used),
+    warnings: Array.from(new Set(errors)),
+  };
+}
+
+function prefer(providers: AiProvider[], order: AiProvider[]): AiProvider[] {
+  return [...providers].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+}
+
+async function firstSuccess(
+  providers: AiProvider[],
+  prompt: () => string,
+  errors: string[],
+  used: Set<AiProvider>,
+): Promise<{ text: string; provider: AiProvider } | null> {
+  for (const provider of providers) {
+    try {
+      const text = await callProvider(provider, prompt());
+      if (!text.trim()) {
+        errors.push(`${LABELS[provider]} [empty_response]: ha restituito una risposta vuota.`);
+        continue;
+      }
+      used.add(provider);
+      return { text, provider };
+    } catch (error) {
+      const caught = error as AiError & { cause?: { code?: string; message?: string } };
+      const cause = caught.cause?.code ?? caught.cause?.message;
+      errors.push(
+        `${LABELS[provider]} [${caught.code ?? "ai_error"}]: ${caught.message}${cause ? ` (${cause})` : ""}`,
+      );
+    }
+  }
+  return null;
+}
+
+async function callProvider(provider: AiProvider, prompt: string): Promise<string> {
+  const key = env(KEYS[provider]);
+  if (!key) throw new AiError("missing_key", `Manca ${KEYS[provider]} su Render.`);
+
+  if (provider === "chatgpt") {
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        model: env("OPENAI_MODEL", "gpt-4o-mini"),
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.7,
+        max_tokens: 1_200,
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const body = await response.text();
+    const data = readJson<{
+      choices?: Array<{ message?: { content?: string } }>;
+      error?: { message?: string };
+    }>(body);
+    if (!response.ok) {
+      throw new AiError(
+        `http_${response.status}`,
+        `${response.status} ${response.statusText}: ${data?.error?.message ?? body.slice(0, 600)}`,
+        response.status,
+      );
+    }
+    if (!data) throw new AiError("invalid_response", `OpenAI non ha restituito JSON: ${body.slice(0, 300)}`, response.status);
+    return data.choices?.[0]?.message?.content ?? "";
+  }
+
+  if (provider === "claude") {
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: env("ANTHROPIC_MODEL", "claude-sonnet-4-5"),
+        max_tokens: 1_200,
+        messages: [{ role: "user", content: prompt }],
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const body = await response.text();
+    const data = readJson<{
+      content?: Array<{ type?: string; text?: string }>;
+      error?: { message?: string };
+    }>(body);
+    if (!response.ok) {
+      throw new AiError(
+        `http_${response.status}`,
+        `${response.status} ${response.statusText}: ${data?.error?.message ?? body.slice(0, 600)}`,
+        response.status,
+      );
+    }
+    if (!data) throw new AiError("invalid_response", `Anthropic non ha restituito JSON: ${body.slice(0, 300)}`, response.status);
+    return data.content?.find((block) => block.type === "text")?.text ?? "";
+  }
+
+  const model = env("GEMINI_MODEL", "gemini-2.5-flash");
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.7, maxOutputTokens: 1_200 },
+      }),
+      signal: AbortSignal.timeout(30_000),
+    },
+  );
+  const body = await response.text();
+  const data = readJson<{
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    error?: { message?: string };
+  }>(body);
+  if (!response.ok) {
+    throw new AiError(
+      `http_${response.status}`,
+      `${response.status} ${response.statusText}: ${data?.error?.message ?? body.slice(0, 600)}`,
+      response.status,
+    );
+  }
+  if (!data) throw new AiError("invalid_response", `Gemini non ha restituito JSON: ${body.slice(0, 300)}`, response.status);
+  return data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+}
+
+function readJson<T>(body: string): T | null {
+  try {
+    return JSON.parse(body) as T;
+  } catch {
+    return null;
+  }
+}
+
+function splitCaptions(text: string, count: number, title: string): string[] {
+  let parts = text
+    .split(/\n\s*-{3,}\s*\n/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  if (parts.length <= 1) {
+    const numbered = text
+      .split(/\n(?=\d+[.)]\s)/)
+      .map((part) => part.replace(/^\d+[.)]\s*/, "").trim())
+      .filter(Boolean);
+    if (numbered.length > 1) parts = numbered;
+  }
+
+  if (parts.length === 0) {
+    parts = Array.from({ length: count }, (_, index) => `${title} · variante ${index + 1}`);
+  }
+
+  const unique = Array.from(new Set(parts));
+  return Array.from({ length: count }, (_, index) => unique[index % unique.length].slice(0, LIMITS.captionMaxChars));
+}

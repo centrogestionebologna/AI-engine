@@ -13,7 +13,19 @@ let emulatorsBound = false;
 let appCheckReady = false;
 
 function ensureApp(): FirebaseApp {
-  if (!isFirebaseConfigured) throw new Error("Firebase non è configurato. Imposta le variabili VITE_FIREBASE_* del progetto.");
+  if (!isFirebaseConfigured) {
+    const missing = [
+      ["apiKey (VITE_FIREBASE_API_KEY)", firebaseConfig.apiKey],
+      ["authDomain (VITE_FIREBASE_AUTH_DOMAIN)", firebaseConfig.authDomain],
+      ["projectId (VITE_FIREBASE_PROJECT_ID)", firebaseConfig.projectId],
+      ["appId (VITE_FIREBASE_APP_ID)", firebaseConfig.appId],
+    ]
+      .filter(([, value]) => !value)
+      .map(([name]) => name);
+    throw new Error(
+      `Firebase non è configurato. Mancano: ${missing.join(", ")}. Aggiungili in apps/web/public/runtime-config.json o nelle variabili VITE_* di build.`,
+    );
+  }
   if (!app) {
     app = initializeApp({
       apiKey: firebaseConfig.apiKey,

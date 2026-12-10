@@ -237,6 +237,20 @@ export function BatchDetailPage() {
         </Alert>
       ) : null}
 
+      {batch.aiBrief ? (
+        <Card className="p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-semibold">Brief AI</p>
+            {(batch.aiProviders ?? []).map((provider) => (
+              <Badge key={provider} tone="brand">
+                {provider}
+              </Badge>
+            ))}
+          </div>
+          <p className="mt-1 text-sm text-muted">{batch.aiBrief}</p>
+        </Card>
+      ) : null}
+
       {!igAccount ? (
         <Alert
           tone="warn"

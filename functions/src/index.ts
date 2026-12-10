@@ -40,3 +40,7 @@ export {
 export { savePageProfile, adminPageProfileStats } from "./studio.js";
 
 export { exportAccountData, deleteAccount, cleanupRetention, health } from "./account.js";
+
+export { integrationStatus, testIntegration, notifyIntegration } from "./integrations.js";
+
+export { aiDraft } from "./ai.js";

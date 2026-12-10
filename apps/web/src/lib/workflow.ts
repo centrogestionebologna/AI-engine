@@ -1,39 +1,57 @@
 import {
+  AudioLines,
   BarChart3,
   Bot,
+  Box,
   BrainCircuit,
+  Briefcase,
+  CalendarClock,
+  Clapperboard,
   Cloud,
+  CloudUpload,
   Code2,
+  CreditCard,
   Database,
+  FileAudio,
+  FileSpreadsheet,
   Film,
   Flame,
+  FolderOpen,
+  Gauge,
+  GitBranch,
   Globe,
+  HardDrive,
+  Hash,
+  Image,
   Instagram,
-  Link2,
+  LineChart,
+  Link as LinkIcon,
+  Mail,
+  Megaphone,
+  MessageCircle,
   MessageSquare,
+  Music2,
+  NotebookPen,
+  Palette,
+  Rocket,
+  Send,
   Server,
+  ShoppingBag,
   Sparkles,
+  Table2,
   Timer,
+  UserRound,
   Video,
+  Wind,
+  Workflow as WorkflowIcon,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { randomId } from "./utils";
 
 export type NodeCategory = "trigger" | "ai" | "service" | "output";
-export type ProviderId =
-  | "video"
-  | "chatgpt"
-  | "claude"
-  | "gemini"
-  | "freebuff"
-  | "render"
-  | "instagram"
-  | "meta"
-  | "supabase"
-  | "firebase"
-  | "cloudflare"
-  | "cron"
-  | "metrics";
+export type ProviderId = string;
+export type IntegrationKind = "native" | "adapter" | "guide";
 
 export interface GuideStep {
   title: string;
@@ -43,7 +61,7 @@ export interface GuideStep {
 }
 
 export interface ProviderDefinition {
-  id: ProviderId;
+  id: string;
   name: string;
   category: NodeCategory;
   action: string;
@@ -52,6 +70,12 @@ export interface ProviderDefinition {
   accent: string;
   optional?: boolean;
   requires?: Array<"firebase" | "backend" | "instagram">;
+  /** native = already in the pipeline; adapter = code exists; guide = only instructions. */
+  integration: IntegrationKind;
+  /** The backend testIntegration call knows this provider. */
+  testable?: boolean;
+  /** Environment variables the adapter needs. */
+  env?: string[];
   steps: GuideStep[];
 }
 
@@ -80,6 +104,18 @@ export const categoryLabels: Record<NodeCategory, string> = {
 
 export const categoryOrder: NodeCategory[] = ["trigger", "ai", "service", "output"];
 
+export const integrationLabels: Record<IntegrationKind, string> = {
+  native: "Funziona ora",
+  adapter: "Adattatore pronto",
+  guide: "Serve un adattatore",
+};
+
+export const integrationTones: Record<IntegrationKind, "success" | "brand" | "warn"> = {
+  native: "success",
+  adapter: "brand",
+  guide: "warn",
+};
+
 export const providers: ProviderDefinition[] = [
   {
     id: "video",
@@ -89,6 +125,7 @@ export const providers: ProviderDefinition[] = [
     description: "Il punto di partenza: un video MP4 o MOV che scegli tu.",
     icon: Video,
     accent: "bg-brand-soft text-fg",
+    integration: "native",
     steps: [
       {
         title: "Scegli il file",
@@ -114,6 +151,9 @@ export const providers: ProviderDefinition[] = [
     icon: Sparkles,
     accent: "bg-emerald-500/10 text-emerald-500",
     optional: true,
+    integration: "adapter",
+    testable: true,
+    env: ["OPENAI_API_KEY", "OPENAI_MODEL"],
     steps: [
       {
         title: "Crea la chiave API",
@@ -131,8 +171,8 @@ export const providers: ProviderDefinition[] = [
         env: ["OPENAI_MODEL"],
       },
       {
-        title: "Segna il nodo come configurato",
-        body: "Quando il backend risponde, usa il pulsante in fondo a questa scheda.",
+        title: "Verifica e attiva",
+        body: "Verifica fa una generazione minima con OpenAI e mostra lo stato HTTP e il messaggio esatto. Poi premi Attiva in Esegui: il nodo scrive il brief del lotto.",
       },
     ],
   },
@@ -145,6 +185,9 @@ export const providers: ProviderDefinition[] = [
     icon: Bot,
     accent: "bg-orange-500/10 text-orange-500",
     optional: true,
+    integration: "adapter",
+    testable: true,
+    env: ["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"],
     steps: [
       {
         title: "Crea la chiave API",
@@ -158,12 +201,12 @@ export const providers: ProviderDefinition[] = [
       },
       {
         title: "Scegli il modello",
-        body: "Imposta ANTHROPIC_MODEL, per esempio claude-3-5-sonnet-latest.",
+        body: "Imposta ANTHROPIC_MODEL, per esempio claude-sonnet-4-5.",
         env: ["ANTHROPIC_MODEL"],
       },
       {
-        title: "Segna il nodo come configurato",
-        body: "Quando il backend risponde, usa il pulsante in fondo a questa scheda.",
+        title: "Verifica e attiva",
+        body: "Verifica fa una generazione minima con Anthropic e mostra il codice HTTP o l'errore esatto. Poi premi Attiva in Esegui: il nodo scrive le didascalie.",
       },
     ],
   },
@@ -171,11 +214,14 @@ export const providers: ProviderDefinition[] = [
     id: "gemini",
     name: "Gemini",
     category: "ai",
-    action: "Analisi multimodale",
-    description: "Legge video e immagini per descrivere scene e oggetti.",
+    action: "Hashtag e idee",
+    description: "Genera hashtag e idee testuali per il lotto.",
     icon: BrainCircuit,
     accent: "bg-sky-500/10 text-sky-500",
     optional: true,
+    integration: "adapter",
+    testable: true,
+    env: ["GEMINI_API_KEY", "GEMINI_MODEL"],
     steps: [
       {
         title: "Crea la chiave API",
@@ -189,8 +235,156 @@ export const providers: ProviderDefinition[] = [
       },
       {
         title: "Scegli il modello",
-        body: "Imposta GEMINI_MODEL, per esempio gemini-1.5-flash.",
+        body: "Imposta GEMINI_MODEL, per esempio gemini-2.5-flash.",
         env: ["GEMINI_MODEL"],
+      },
+      {
+        title: "Verifica e attiva",
+        body: "Verifica fa una generazione minima con Gemini e mostra lo stato HTTP e l'errore esatto di Google. Poi premi Attiva in Esegui: il nodo scrive gli hashtag.",
+      },
+    ],
+  },
+  {
+    id: "mistral",
+    name: "Mistral",
+    category: "ai",
+    action: "Modello europeo",
+    description: "Alternativa economica per testi e riassunti.",
+    icon: Wind,
+    accent: "bg-amber-500/10 text-amber-500",
+    optional: true,
+    integration: "guide",
+    env: ["MISTRAL_API_KEY"],
+    steps: [
+      {
+        title: "Crea la chiave API",
+        body: "Accedi a Mistral Console e crea una API key.",
+        link: { label: "Mistral Console", href: "https://console.mistral.ai/api-keys" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi MISTRAL_API_KEY su Render e collega il nodo a una funzione che chiami /v1/chat/completions.",
+        env: ["MISTRAL_API_KEY"],
+      },
+    ],
+  },
+  {
+    id: "groq",
+    name: "Groq",
+    category: "ai",
+    action: "Testi molto veloci",
+    description: "Inferenza rapida per bozze e classifiche.",
+    icon: Gauge,
+    accent: "bg-red-500/10 text-red-500",
+    optional: true,
+    integration: "guide",
+    env: ["GROQ_API_KEY"],
+    steps: [
+      {
+        title: "Crea la chiave API",
+        body: "Accedi a Groq Console e crea una API key.",
+        link: { label: "Groq Console", href: "https://console.groq.com/keys" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi GROQ_API_KEY su Render e collega il nodo a /openai/v1/chat/completions.",
+        env: ["GROQ_API_KEY"],
+      },
+    ],
+  },
+  {
+    id: "elevenlabs",
+    name: "ElevenLabs",
+    category: "ai",
+    action: "Voce sintetica",
+    description: "Trasforma il testo in voce per voice-over e Reel parlati.",
+    icon: AudioLines,
+    accent: "bg-zinc-500/10 text-zinc-300",
+    optional: true,
+    integration: "guide",
+    env: ["ELEVENLABS_API_KEY"],
+    steps: [
+      {
+        title: "Crea la chiave API",
+        body: "Accedi a ElevenLabs, sezione API keys, e crea una chiave.",
+        link: { label: "ElevenLabs API keys", href: "https://elevenlabs.io/app/settings/api-keys" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi ELEVENLABS_API_KEY su Render e collega il nodo all'endpoint text-to-speech.",
+        env: ["ELEVENLABS_API_KEY"],
+      },
+    ],
+  },
+  {
+    id: "heygen",
+    name: "HeyGen",
+    category: "ai",
+    action: "Avatar video",
+    description: "Genera un video con un avatar che parla il testo.",
+    icon: UserRound,
+    accent: "bg-fuchsia-500/10 text-fuchsia-500",
+    optional: true,
+    integration: "guide",
+    env: ["HEYGEN_API_KEY"],
+    steps: [
+      {
+        title: "Crea la chiave API",
+        body: "Accedi a HeyGen e crea una API key nelle impostazioni.",
+        link: { label: "HeyGen API", href: "https://app.heygen.com/settings?nav=API" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi HEYGEN_API_KEY su Render e collega il nodo alla Video Generation API.",
+        env: ["HEYGEN_API_KEY"],
+      },
+    ],
+  },
+  {
+    id: "runway",
+    name: "Runway",
+    category: "ai",
+    action: "Video generativo",
+    description: "Genera o trasforma clip video da testo o immagine.",
+    icon: Clapperboard,
+    accent: "bg-indigo-500/10 text-indigo-400",
+    optional: true,
+    integration: "guide",
+    env: ["RUNWAY_API_SECRET"],
+    steps: [
+      {
+        title: "Crea la chiave API",
+        body: "Accedi a Runway Developer e crea una API key.",
+        link: { label: "Runway Developer", href: "https://dev.runwayml.com" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi RUNWAY_API_SECRET su Render e collega il nodo alla Image to Video API.",
+        env: ["RUNWAY_API_SECRET"],
+      },
+    ],
+  },
+  {
+    id: "assemblyai",
+    name: "AssemblyAI",
+    category: "ai",
+    action: "Trascrizione e sottotitoli",
+    description: "Trascrive l'audio e produce i tempi per i sottotitoli.",
+    icon: FileAudio,
+    accent: "bg-teal-500/10 text-teal-500",
+    optional: true,
+    integration: "guide",
+    env: ["ASSEMBLYAI_API_KEY"],
+    steps: [
+      {
+        title: "Crea la chiave API",
+        body: "Accedi ad AssemblyAI e copia la API key dalla dashboard.",
+        link: { label: "AssemblyAI Dashboard", href: "https://www.assemblyai.com/app/account" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi ASSEMBLYAI_API_KEY su Render e collega il nodo alla Transcript API.",
+        env: ["ASSEMBLYAI_API_KEY"],
       },
     ],
   },
@@ -203,6 +397,7 @@ export const providers: ProviderDefinition[] = [
     icon: Code2,
     accent: "bg-violet-500/10 text-violet-500",
     optional: true,
+    integration: "guide",
     steps: [
       {
         title: "Chiedi la modifica",
@@ -232,6 +427,7 @@ export const providers: ProviderDefinition[] = [
     description: "Il backend Node con FFmpeg crea i Reel 9:16 e le miniature.",
     icon: Server,
     accent: "bg-cyan-500/10 text-cyan-500",
+    integration: "native",
     requires: ["backend"],
     steps: [
       {
@@ -263,6 +459,7 @@ export const providers: ProviderDefinition[] = [
     description: "Collega un account Business o Creator e metti in coda i Reel.",
     icon: Instagram,
     accent: "bg-pink-500/10 text-pink-500",
+    integration: "native",
     requires: ["instagram"],
     steps: [
       {
@@ -299,6 +496,8 @@ export const providers: ProviderDefinition[] = [
     icon: MessageSquare,
     accent: "bg-blue-500/10 text-blue-500",
     optional: true,
+    integration: "native",
+    env: ["META_APP_ID", "META_APP_SECRET"],
     steps: [
       {
         title: "Crea il portfolio",
@@ -328,7 +527,9 @@ export const providers: ProviderDefinition[] = [
     description: "Bucket privato S3-compatibile per originali, varianti e miniature.",
     icon: Database,
     accent: "bg-emerald-500/10 text-emerald-500",
+    integration: "native",
     requires: ["backend"],
+    env: ["STORAGE_ENDPOINT", "STORAGE_BUCKET", "STORAGE_ACCESS_KEY_ID", "STORAGE_SECRET_ACCESS_KEY"],
     steps: [
       {
         title: "Crea il progetto",
@@ -363,7 +564,9 @@ export const providers: ProviderDefinition[] = [
     description: "Auth anonima e Firestore per lotti, post e impostazioni.",
     icon: Flame,
     accent: "bg-amber-500/10 text-amber-500",
+    integration: "native",
     requires: ["firebase"],
+    env: ["FIREBASE_SERVICE_ACCOUNT_JSON", "VITE_FIREBASE_API_KEY", "VITE_FIREBASE_PROJECT_ID"],
     steps: [
       {
         title: "Crea il progetto",
@@ -397,6 +600,7 @@ export const providers: ProviderDefinition[] = [
     description: "Serve la build statica sul Worker ai-engine, con le rotte dell'app.",
     icon: Cloud,
     accent: "bg-orange-500/10 text-orange-500",
+    integration: "native",
     steps: [
       {
         title: "Collega il repository",
@@ -409,7 +613,7 @@ export const providers: ProviderDefinition[] = [
       },
       {
         title: "Aggiungi le variabili",
-        body: "Settings → Build → Build variables. Le VITE_* devono esserci prima della build.",
+        body: "Settings → Build → Build variables. Le VITE_* devono esserci prima della build. Con runtime-config.json non servono.",
       },
       {
         title: "Fai il deploy",
@@ -426,7 +630,9 @@ export const providers: ProviderDefinition[] = [
     icon: Timer,
     accent: "bg-slate-500/10 text-slate-400",
     optional: true,
+    integration: "native",
     requires: ["backend"],
+    env: ["TICK_SECRET"],
     steps: [
       {
         title: "Crea il cron",
@@ -456,6 +662,7 @@ export const providers: ProviderDefinition[] = [
     description: "Visualizzazioni, like, commenti e salvataggi dei Reel pubblicati.",
     icon: BarChart3,
     accent: "bg-teal-500/10 text-teal-500",
+    integration: "native",
     steps: [
       {
         title: "Pubblica almeno un Reel",
@@ -473,16 +680,750 @@ export const providers: ProviderDefinition[] = [
       },
     ],
   },
+  {
+    id: "google-drive",
+    name: "Google Drive",
+    category: "service",
+    action: "Legge e salva file",
+    description: "Cartelle condivise con video, immagini e brief.",
+    icon: FolderOpen,
+    accent: "bg-blue-500/10 text-blue-400",
+    optional: true,
+    integration: "guide",
+    env: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN"],
+    steps: [
+      {
+        title: "Crea le credenziali OAuth",
+        body: "Google Cloud Console → APIs & Services → Credentials → OAuth client ID.",
+        link: { label: "Google Cloud Console", href: "https://console.cloud.google.com/apis/credentials" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET e GOOGLE_REFRESH_TOKEN su Render. Il backend deve chiamare Drive API v3.",
+        env: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN"],
+      },
+    ],
+  },
+  {
+    id: "dropbox",
+    name: "Dropbox",
+    category: "service",
+    action: "Cartelle e file",
+    description: "Un'altra cartella per brief, video e materiali.",
+    icon: Box,
+    accent: "bg-blue-600/10 text-blue-500",
+    optional: true,
+    integration: "guide",
+    env: ["DROPBOX_ACCESS_TOKEN"],
+    steps: [
+      {
+        title: "Crea l'app",
+        body: "Dropbox App Console → Create app → Scoped access → Full Dropbox.",
+        link: { label: "Dropbox App Console", href: "https://www.dropbox.com/developers/apps" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Genera DROPBOX_ACCESS_TOKEN e aggiungilo su Render. Il backend deve chiamare Dropbox API v2.",
+        env: ["DROPBOX_ACCESS_TOKEN"],
+      },
+    ],
+  },
+  {
+    id: "notion",
+    name: "Notion",
+    category: "service",
+    action: "Brief e calendario editoriale",
+    description: "Legge brief e scrive il piano dei contenuti in un database Notion.",
+    icon: NotebookPen,
+    accent: "bg-zinc-500/10 text-zinc-300",
+    optional: true,
+    integration: "guide",
+    env: ["NOTION_TOKEN", "NOTION_DATABASE_ID"],
+    steps: [
+      {
+        title: "Crea l'integrazione",
+        body: "Notion → Settings → Integrations → New integration. Copia il token.",
+        link: { label: "Notion Integrations", href: "https://www.notion.so/my-integrations" },
+      },
+      {
+        title: "Condividi la pagina",
+        body: "Apri il database, Share → Invite → la tua integrazione. Senza condivisione l'API risponde 404.",
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi NOTION_TOKEN e NOTION_DATABASE_ID su Render e collega il nodo all'API Notion.",
+        env: ["NOTION_TOKEN", "NOTION_DATABASE_ID"],
+      },
+    ],
+  },
+  {
+    id: "airtable",
+    name: "Airtable",
+    category: "service",
+    action: "Database di contenuti",
+    description: "Tiene traccia di idee, stati e date di pubblicazione.",
+    icon: Table2,
+    accent: "bg-yellow-500/10 text-yellow-500",
+    optional: true,
+    integration: "guide",
+    env: ["AIRTABLE_TOKEN", "AIRTABLE_BASE_ID"],
+    steps: [
+      {
+        title: "Crea il token",
+        body: "Airtable → Developer hub → Personal access tokens → Create token.",
+        link: { label: "Airtable Tokens", href: "https://airtable.com/create/tokens" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi AIRTABLE_TOKEN e AIRTABLE_BASE_ID su Render e collega il nodo all'API Airtable.",
+        env: ["AIRTABLE_TOKEN", "AIRTABLE_BASE_ID"],
+      },
+    ],
+  },
+  {
+    id: "google-sheets",
+    name: "Google Sheets",
+    category: "service",
+    action: "Righe e report",
+    description: "Legge brief e scrive risultati in un foglio condiviso.",
+    icon: FileSpreadsheet,
+    accent: "bg-green-500/10 text-green-500",
+    optional: true,
+    integration: "guide",
+    env: ["GOOGLE_SERVICE_ACCOUNT_JSON", "GOOGLE_SHEETS_ID"],
+    steps: [
+      {
+        title: "Crea il service account",
+        body: "Google Cloud Console → IAM → Service accounts → Create key JSON.",
+        link: { label: "Google Cloud IAM", href: "https://console.cloud.google.com/iam-admin/serviceaccounts" },
+      },
+      {
+        title: "Condividi il foglio",
+        body: "Apri il foglio e condividilo con l'email del service account come Editor.",
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi GOOGLE_SERVICE_ACCOUNT_JSON e GOOGLE_SHEETS_ID su Render e collega il nodo a Sheets API v4.",
+        env: ["GOOGLE_SERVICE_ACCOUNT_JSON", "GOOGLE_SHEETS_ID"],
+      },
+    ],
+  },
+  {
+    id: "canva",
+    name: "Canva",
+    category: "service",
+    action: "Grafiche e copertine",
+    description: "Crea copertine e template grafici per i contenuti.",
+    icon: Palette,
+    accent: "bg-cyan-500/10 text-cyan-400",
+    optional: true,
+    integration: "guide",
+    env: ["CANVA_CLIENT_ID", "CANVA_CLIENT_SECRET"],
+    steps: [
+      {
+        title: "Crea l'integrazione",
+        body: "Canva Developers → Create integration → ottieni client ID e secret.",
+        link: { label: "Canva Developers", href: "https://www.canva.com/developers" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi CANVA_CLIENT_ID e CANVA_CLIENT_SECRET su Render e collega il nodo alle Connect API.",
+        env: ["CANVA_CLIENT_ID", "CANVA_CLIENT_SECRET"],
+      },
+    ],
+  },
+  {
+    id: "cloudinary",
+    name: "Cloudinary",
+    category: "service",
+    action: "Immagini e trasformazioni",
+    description: "Archivia e ridimensiona immagini, copertine e thumbnail.",
+    icon: Image,
+    accent: "bg-blue-500/10 text-blue-400",
+    optional: true,
+    integration: "guide",
+    env: ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"],
+    steps: [
+      {
+        title: "Copia le credenziali",
+        body: "Cloudinary Console → Dashboard → Product Environment Credentials.",
+        link: { label: "Cloudinary Console", href: "https://console.cloudinary.com" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY e CLOUDINARY_API_SECRET su Render.",
+        env: ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"],
+      },
+    ],
+  },
+  {
+    id: "youtube",
+    name: "YouTube",
+    category: "service",
+    action: "Pubblica video",
+    description: "Carica il video finale o i Reel come Shorts.",
+    icon: Video,
+    accent: "bg-red-500/10 text-red-500",
+    optional: true,
+    integration: "guide",
+    env: ["YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"],
+    steps: [
+      {
+        title: "Abilita YouTube Data API",
+        body: "Google Cloud Console → APIs & Services → Enable YouTube Data API v3 → OAuth client.",
+        link: { label: "Google Cloud Console", href: "https://console.cloud.google.com/apis/library/youtube.googleapis.com" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET e YOUTUBE_REFRESH_TOKEN su Render.",
+        env: ["YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"],
+      },
+    ],
+  },
+  {
+    id: "tiktok",
+    name: "TikTok",
+    category: "service",
+    action: "Pubblica video",
+    description: "Carica lo stesso contenuto su TikTok.",
+    icon: Music2,
+    accent: "bg-zinc-500/10 text-zinc-200",
+    optional: true,
+    integration: "guide",
+    env: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"],
+    steps: [
+      {
+        title: "Crea l'app",
+        body: "TikTok for Developers → Manage apps → Create app → aggiungi Content Posting API.",
+        link: { label: "TikTok for Developers", href: "https://developers.tiktok.com" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi TIKTOK_CLIENT_KEY e TIKTOK_CLIENT_SECRET su Render e completa il login OAuth.",
+        env: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"],
+      },
+    ],
+  },
+  {
+    id: "linkedin",
+    name: "LinkedIn",
+    category: "service",
+    action: "Pubblica post",
+    description: "Porta il contenuto su LinkedIn con testo e video.",
+    icon: Briefcase,
+    accent: "bg-sky-600/10 text-sky-400",
+    optional: true,
+    integration: "guide",
+    env: ["LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"],
+    steps: [
+      {
+        title: "Crea l'app",
+        body: "LinkedIn Developers → Create app → richiedi i permessi w_member_social.",
+        link: { label: "LinkedIn Developers", href: "https://www.linkedin.com/developers/apps" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi LINKEDIN_CLIENT_ID e LINKEDIN_CLIENT_SECRET su Render e completa il login OAuth.",
+        env: ["LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"],
+      },
+    ],
+  },
+  {
+    id: "facebook-pages",
+    name: "Facebook Pages",
+    category: "service",
+    action: "Pubblica sulla pagina",
+    description: "Pubblica video e post sulla pagina Facebook del brand.",
+    icon: MessageSquare,
+    accent: "bg-blue-600/10 text-blue-500",
+    optional: true,
+    integration: "guide",
+    env: ["META_APP_ID", "META_APP_SECRET", "FACEBOOK_PAGE_ID"],
+    steps: [
+      {
+        title: "Collega la pagina",
+        body: "Meta for Developers → app → aggiungi Facebook Login e richiedi pages_manage_posts.",
+        link: { label: "Meta for Developers", href: "https://developers.facebook.com/apps" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi META_APP_ID, META_APP_SECRET e FACEBOOK_PAGE_ID su Render.",
+        env: ["META_APP_ID", "META_APP_SECRET", "FACEBOOK_PAGE_ID"],
+      },
+    ],
+  },
+  {
+    id: "buffer",
+    name: "Buffer",
+    category: "service",
+    action: "Programma su più social",
+    description: "Manda i contenuti a Buffer per la programmazione.",
+    icon: CalendarClock,
+    accent: "bg-blue-500/10 text-blue-400",
+    optional: true,
+    integration: "guide",
+    env: ["BUFFER_ACCESS_TOKEN"],
+    steps: [
+      {
+        title: "Crea il token",
+        body: "Buffer → Developer → Create app → genera un access token.",
+        link: { label: "Buffer Developers", href: "https://buffer.com/developers/apps" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi BUFFER_ACCESS_TOKEN su Render e collega il nodo all'API Buffer.",
+        env: ["BUFFER_ACCESS_TOKEN"],
+      },
+    ],
+  },
+  {
+    id: "slack",
+    name: "Slack",
+    category: "service",
+    action: "Avvisi e approvazioni",
+    description: "Invia un messaggio quando un lotto è pronto o va approvato.",
+    icon: Hash,
+    accent: "bg-purple-500/10 text-purple-400",
+    optional: true,
+    integration: "adapter",
+    testable: true,
+    env: ["SLACK_WEBHOOK_URL"],
+    steps: [
+      {
+        title: "Crea il webhook",
+        body: "Slack → Apps → Incoming Webhooks → Add New Webhook to Workspace → copia l'URL.",
+        link: { label: "Slack API", href: "https://api.slack.com/apps" },
+      },
+      {
+        title: "Salva l'URL su Render",
+        body: "Aggiungi SLACK_WEBHOOK_URL. Il nodo invia un messaggio quando il workflow parte.",
+        env: ["SLACK_WEBHOOK_URL"],
+      },
+    ],
+  },
+  {
+    id: "discord",
+    name: "Discord",
+    category: "service",
+    action: "Avvisi nel canale",
+    description: "Manda un messaggio quando il workflow parte o finisce.",
+    icon: MessageCircle,
+    accent: "bg-indigo-500/10 text-indigo-400",
+    optional: true,
+    integration: "adapter",
+    testable: true,
+    env: ["DISCORD_WEBHOOK_URL"],
+    steps: [
+      {
+        title: "Crea il webhook",
+        body: "Discord → Server Settings → Integrations → Webhooks → New Webhook → Copy Webhook URL.",
+        link: { label: "Discord Developers", href: "https://discord.com/developers/applications" },
+      },
+      {
+        title: "Salva l'URL su Render",
+        body: "Aggiungi DISCORD_WEBHOOK_URL. Il nodo invia un messaggio quando il workflow parte.",
+        env: ["DISCORD_WEBHOOK_URL"],
+      },
+    ],
+  },
+  {
+    id: "telegram",
+    name: "Telegram",
+    category: "service",
+    action: "Bot e notifiche",
+    description: "Ricevi un messaggio quando il workflow finisce.",
+    icon: Send,
+    accent: "bg-sky-500/10 text-sky-500",
+    optional: true,
+    integration: "adapter",
+    testable: true,
+    env: ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
+    steps: [
+      {
+        title: "Crea il bot",
+        body: "Apri @BotFather su Telegram, crea un bot e copia il token.",
+        link: { label: "BotFather", href: "https://t.me/BotFather" },
+      },
+      {
+        title: "Salva token e chat ID",
+        body: "Aggiungi TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID su Render. Il nodo invia un messaggio quando il workflow parte.",
+        env: ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"],
+      },
+    ],
+  },
+  {
+    id: "whatsapp",
+    name: "WhatsApp Business",
+    category: "service",
+    action: "Messaggi ai clienti",
+    description: "Invia aggiornamenti o anteprime ai contatti.",
+    icon: MessageCircle,
+    accent: "bg-green-500/10 text-green-500",
+    optional: true,
+    integration: "guide",
+    env: ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID"],
+    steps: [
+      {
+        title: "Crea l'app WhatsApp",
+        body: "Meta for Developers → app → aggiungi WhatsApp → ottieni token e phone number ID.",
+        link: { label: "Meta for Developers", href: "https://developers.facebook.com/apps" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi WHATSAPP_TOKEN e WHATSAPP_PHONE_NUMBER_ID su Render e usa la Cloud API.",
+        env: ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID"],
+      },
+    ],
+  },
+  {
+    id: "make",
+    name: "Make",
+    category: "service",
+    action: "Automazione a scenari",
+    description: "Invia i dati a uno scenario Make con un webhook.",
+    icon: WorkflowIcon,
+    accent: "bg-purple-500/10 text-purple-400",
+    optional: true,
+    integration: "adapter",
+    testable: true,
+    env: ["MAKE_WEBHOOK_URL"],
+    steps: [
+      {
+        title: "Crea il webhook",
+        body: "Make → scenario → Webhooks → Custom webhook → copia l'URL.",
+        link: { label: "Make", href: "https://www.make.com" },
+      },
+      {
+        title: "Salva l'URL su Render",
+        body: "Aggiungi MAKE_WEBHOOK_URL. Il nodo invia un POST JSON quando il workflow parte.",
+        env: ["MAKE_WEBHOOK_URL"],
+      },
+    ],
+  },
+  {
+    id: "n8n",
+    name: "n8n",
+    category: "service",
+    action: "Automazione self-hosted",
+    description: "Collega il workflow al tuo server n8n.",
+    icon: GitBranch,
+    accent: "bg-red-500/10 text-red-400",
+    optional: true,
+    integration: "adapter",
+    testable: true,
+    env: ["N8N_WEBHOOK_URL"],
+    steps: [
+      {
+        title: "Crea il webhook",
+        body: "n8n → Workflow → Webhook node → copia l'URL di produzione.",
+        link: { label: "n8n", href: "https://n8n.io" },
+      },
+      {
+        title: "Salva l'URL su Render",
+        body: "Aggiungi N8N_WEBHOOK_URL. Il nodo invia un POST JSON quando il workflow parte.",
+        env: ["N8N_WEBHOOK_URL"],
+      },
+    ],
+  },
+  {
+    id: "zapier",
+    name: "Zapier",
+    category: "service",
+    action: "Collega 7.000 app",
+    description: "Manda i contenuti a uno Zap con un webhook.",
+    icon: Zap,
+    accent: "bg-orange-500/10 text-orange-500",
+    optional: true,
+    integration: "adapter",
+    testable: true,
+    env: ["ZAPIER_WEBHOOK_URL"],
+    steps: [
+      {
+        title: "Crea lo Zap",
+        body: "Zapier → Create Zap → Webhooks by Zapier → Catch Hook → copia l'URL.",
+        link: { label: "Zapier Webhooks", href: "https://zapier.com/apps/webhooks/integrations" },
+      },
+      {
+        title: "Salva l'URL su Render",
+        body: "Aggiungi ZAPIER_WEBHOOK_URL. Il nodo invia un POST JSON quando il workflow parte.",
+        env: ["ZAPIER_WEBHOOK_URL"],
+      },
+    ],
+  },
+  {
+    id: "vercel",
+    name: "Vercel",
+    category: "service",
+    action: "Hosting alternativo",
+    description: "Pubblica la webapp o un servizio Node su Vercel.",
+    icon: Rocket,
+    accent: "bg-zinc-500/10 text-zinc-200",
+    optional: true,
+    integration: "guide",
+    env: ["VERCEL_TOKEN"],
+    steps: [
+      {
+        title: "Crea il token",
+        body: "Vercel → Account Settings → Tokens → Create.",
+        link: { label: "Vercel Tokens", href: "https://vercel.com/account/tokens" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi VERCEL_TOKEN su Render e collega il nodo alla Deploy API.",
+        env: ["VERCEL_TOKEN"],
+      },
+    ],
+  },
+  {
+    id: "netlify",
+    name: "Netlify",
+    category: "service",
+    action: "Hosting alternativo",
+    description: "Pubblica il sito statico su Netlify.",
+    icon: Globe,
+    accent: "bg-teal-500/10 text-teal-400",
+    optional: true,
+    integration: "guide",
+    env: ["NETLIFY_AUTH_TOKEN", "NETLIFY_SITE_ID"],
+    steps: [
+      {
+        title: "Crea il token",
+        body: "Netlify → User settings → Applications → Personal access tokens.",
+        link: { label: "Netlify Tokens", href: "https://app.netlify.com/user/applications" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi NETLIFY_AUTH_TOKEN e NETLIFY_SITE_ID su Render e collega la Deploy API.",
+        env: ["NETLIFY_AUTH_TOKEN", "NETLIFY_SITE_ID"],
+      },
+    ],
+  },
+  {
+    id: "neon",
+    name: "Neon Postgres",
+    category: "service",
+    action: "Database SQL",
+    description: "Un database Postgres gestito per contenuti e statistiche.",
+    icon: Database,
+    accent: "bg-emerald-500/10 text-emerald-400",
+    optional: true,
+    integration: "guide",
+    env: ["DATABASE_URL"],
+    steps: [
+      {
+        title: "Crea il progetto",
+        body: "Neon → New project → copia la connection string.",
+        link: { label: "Neon Console", href: "https://console.neon.tech" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi DATABASE_URL su Render e collega il nodo con un client Postgres.",
+        env: ["DATABASE_URL"],
+      },
+    ],
+  },
+  {
+    id: "upstash",
+    name: "Upstash Redis",
+    category: "service",
+    action: "Coda e cache",
+    description: "Una coda leggera per lavori e rate limit.",
+    icon: HardDrive,
+    accent: "bg-red-500/10 text-red-400",
+    optional: true,
+    integration: "guide",
+    env: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
+    steps: [
+      {
+        title: "Crea il database",
+        body: "Upstash → Redis → Create database → copia REST URL e token.",
+        link: { label: "Upstash Console", href: "https://console.upstash.com" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi UPSTASH_REDIS_REST_URL e UPSTASH_REDIS_REST_TOKEN su Render.",
+        env: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
+      },
+    ],
+  },
+  {
+    id: "aws-s3",
+    name: "AWS S3",
+    category: "service",
+    action: "Archivio file",
+    description: "Un bucket S3 per video e immagini.",
+    icon: CloudUpload,
+    accent: "bg-amber-500/10 text-amber-500",
+    optional: true,
+    integration: "guide",
+    env: ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION", "AWS_BUCKET"],
+    steps: [
+      {
+        title: "Crea l'utente IAM",
+        body: "AWS IAM → Users → Create user → programmatic access → policy S3.",
+        link: { label: "AWS IAM", href: "https://console.aws.amazon.com/iam" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION e AWS_BUCKET su Render.",
+        env: ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION", "AWS_BUCKET"],
+      },
+    ],
+  },
+  {
+    id: "stripe",
+    name: "Stripe",
+    category: "service",
+    action: "Pagamenti",
+    description: "Vendi un servizio o un abbonamento.",
+    icon: CreditCard,
+    accent: "bg-violet-500/10 text-violet-400",
+    optional: true,
+    integration: "guide",
+    env: ["STRIPE_SECRET_KEY"],
+    steps: [
+      {
+        title: "Crea la chiave",
+        body: "Stripe Dashboard → Developers → API keys → Secret key.",
+        link: { label: "Stripe API keys", href: "https://dashboard.stripe.com/apikeys" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi STRIPE_SECRET_KEY su Render e collega il nodo a Checkout.",
+        env: ["STRIPE_SECRET_KEY"],
+      },
+    ],
+  },
+  {
+    id: "brevo",
+    name: "Brevo",
+    category: "service",
+    action: "Email e newsletter",
+    description: "Invia email transazionali o una newsletter.",
+    icon: Mail,
+    accent: "bg-green-500/10 text-green-500",
+    optional: true,
+    integration: "guide",
+    env: ["BREVO_API_KEY"],
+    steps: [
+      {
+        title: "Crea la chiave",
+        body: "Brevo → SMTP & API → API keys → Create a new API key.",
+        link: { label: "Brevo API keys", href: "https://app.brevo.com/settings/keys/api" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi BREVO_API_KEY su Render e collega il nodo all'API email.",
+        env: ["BREVO_API_KEY"],
+      },
+    ],
+  },
+  {
+    id: "hubspot",
+    name: "HubSpot",
+    category: "service",
+    action: "CRM e contatti",
+    description: "Salva i contatti e le richieste nel CRM.",
+    icon: Megaphone,
+    accent: "bg-orange-500/10 text-orange-500",
+    optional: true,
+    integration: "guide",
+    env: ["HUBSPOT_ACCESS_TOKEN"],
+    steps: [
+      {
+        title: "Crea il token",
+        body: "HubSpot → Settings → Integrations → Private apps → Create private app.",
+        link: { label: "HubSpot Private Apps", href: "https://app.hubspot.com/private-apps" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi HUBSPOT_ACCESS_TOKEN su Render e collega il nodo all'API CRM.",
+        env: ["HUBSPOT_ACCESS_TOKEN"],
+      },
+    ],
+  },
+  {
+    id: "shopify",
+    name: "Shopify",
+    category: "service",
+    action: "Prodotti e ordini",
+    description: "Legge prodotti e pubblica contenuti collegati al negozio.",
+    icon: ShoppingBag,
+    accent: "bg-emerald-500/10 text-emerald-500",
+    optional: true,
+    integration: "guide",
+    env: ["SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN"],
+    steps: [
+      {
+        title: "Crea l'app custom",
+        body: "Shopify Admin → Settings → Apps → Develop apps → Create app → Admin API token.",
+        link: { label: "Shopify Admin", href: "https://admin.shopify.com" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi SHOPIFY_STORE_DOMAIN e SHOPIFY_ADMIN_TOKEN su Render e collega il nodo alla Admin API.",
+        env: ["SHOPIFY_STORE_DOMAIN", "SHOPIFY_ADMIN_TOKEN"],
+      },
+    ],
+  },
+  {
+    id: "google-analytics",
+    name: "Google Analytics",
+    category: "service",
+    action: "Traffico e conversioni",
+    description: "Legge visite e conversioni del sito o dello shop.",
+    icon: LineChart,
+    accent: "bg-yellow-500/10 text-yellow-500",
+    optional: true,
+    integration: "guide",
+    env: ["GA4_PROPERTY_ID", "GOOGLE_SERVICE_ACCOUNT_JSON"],
+    steps: [
+      {
+        title: "Trova la proprietà",
+        body: "Google Analytics → Admin → Property settings → copia il Property ID.",
+        link: { label: "Google Analytics", href: "https://analytics.google.com" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi GA4_PROPERTY_ID e GOOGLE_SERVICE_ACCOUNT_JSON su Render e usa la Data API.",
+        env: ["GA4_PROPERTY_ID", "GOOGLE_SERVICE_ACCOUNT_JSON"],
+      },
+    ],
+  },
+  {
+    id: "meta-ads",
+    name: "Meta Ads",
+    category: "service",
+    action: "Campagne e budget",
+    description: "Legge spesa e risultati delle campagne Facebook e Instagram.",
+    icon: Megaphone,
+    accent: "bg-blue-600/10 text-blue-500",
+    optional: true,
+    integration: "guide",
+    env: ["META_ADS_TOKEN", "META_AD_ACCOUNT_ID"],
+    steps: [
+      {
+        title: "Crea il token",
+        body: "Meta for Developers → app → Marketing API → genera un token con ads_read.",
+        link: { label: "Meta for Developers", href: "https://developers.facebook.com/apps" },
+      },
+      {
+        title: "Serve un adattatore",
+        body: "Aggiungi META_ADS_TOKEN e META_AD_ACCOUNT_ID su Render e usa la Marketing API.",
+        env: ["META_ADS_TOKEN", "META_AD_ACCOUNT_ID"],
+      },
+    ],
+  },
 ];
 
-export const providerById: Record<ProviderId, ProviderDefinition> = Object.fromEntries(
+export const providerById: Record<string, ProviderDefinition> = Object.fromEntries(
   providers.map((provider) => [provider.id, provider]),
-) as Record<ProviderId, ProviderDefinition>;
+);
 
 export const categoryIcon: Record<NodeCategory, LucideIcon> = {
   trigger: Film,
   ai: Sparkles,
-  service: Link2,
+  service: LinkIcon,
   output: Globe,
 };
 
@@ -494,14 +1435,7 @@ export function createDefaultWorkflow(): Workflow {
   return {
     version: 1,
     name: "Workflow Instagram",
-    nodes: [
-      node("video"),
-      node("chatgpt"),
-      node("claude"),
-      node("render"),
-      node("instagram"),
-      node("metrics"),
-    ],
+    nodes: [node("video"), node("chatgpt"), node("claude"), node("render"), node("instagram"), node("metrics")],
     updatedAt: new Date().toISOString(),
   };
 }

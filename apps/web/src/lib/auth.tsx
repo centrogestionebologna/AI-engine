@@ -13,6 +13,7 @@ interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
   configured: boolean;
+  error: string | null;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -32,6 +33,7 @@ function toAuthUser(user: User): AuthUser {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(isFirebaseConfigured);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isFirebaseConfigured) {
@@ -46,12 +48,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if (firebaseUser) {
         setUser(toAuthUser(firebaseUser));
+        setError(null);
         setLoading(false);
         return;
       }
-      signInAnonymously(auth).catch((error: unknown) => {
-        console.warn("anonymous sign-in failed", error);
-        if (!cancelled) setLoading(false);
+      signInAnonymously(auth).catch((caught: unknown) => {
+        const code = (caught as { code?: string }).code ?? "auth/error";
+        const message = caught instanceof Error ? caught.message : String(caught);
+        console.warn("anonymous sign-in failed", caught);
+        if (!cancelled) {
+          setError(`${code}: ${message}`);
+          setLoading(false);
+        }
       });
     });
 
@@ -62,8 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, configured: isFirebaseConfigured }),
-    [user, loading],
+    () => ({ user, loading, configured: isFirebaseConfigured, error }),
+    [user, loading, error],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

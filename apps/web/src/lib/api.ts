@@ -29,6 +29,19 @@ export interface NewBatchInput {
   title: string;
   level: Level;
   variantCount: number;
+  ai?: {
+    brief?: string;
+    captions?: string[];
+    providers?: string[];
+  };
+}
+
+export interface AiDraftResult {
+  brief: string;
+  captions: string[];
+  hashtags: string;
+  providers: string[];
+  warnings: string[];
 }
 
 export interface PreviewUrls {
@@ -39,6 +52,35 @@ export interface ConfirmPostInput {
   variantId: string;
   caption: string;
   scheduledAt: string;
+}
+
+export interface IntegrationProviderStatus {
+  label: string;
+  configured: boolean;
+  missing: string[];
+  adapter: boolean;
+  note: string;
+}
+
+export interface IntegrationStatus {
+  backend: boolean;
+  checkedAt: string;
+  providers: Record<string, IntegrationProviderStatus>;
+}
+
+export interface IntegrationTestResult {
+  ok: boolean;
+  code: string;
+  status?: number;
+  message: string;
+}
+
+export interface BackendHealth {
+  ok: boolean;
+  url: string;
+  status: number | null;
+  message: string;
+  body: string;
 }
 
 export interface ApiClient {
@@ -62,6 +104,15 @@ export interface ApiClient {
   exportData(): Promise<void>;
   downloadVariant(batchId: string, variantId: string, index: number): Promise<void>;
   savePageProfile(profile: PageProfileInput): Promise<void>;
+  getIntegrationStatus(): Promise<IntegrationStatus>;
+  testIntegration(provider: string): Promise<IntegrationTestResult>;
+  notifyIntegration(provider: string, message: string): Promise<IntegrationTestResult>;
+  aiDraft(input: {
+    title: string;
+    level: Level;
+    variantCount: number;
+    providers: string[];
+  }): Promise<AiDraftResult>;
 }
 
 async function callable<T>(name: string, data?: unknown): Promise<T> {
@@ -78,9 +129,15 @@ async function callable<T>(name: string, data?: unknown): Promise<T> {
     });
     const payload = (await response.json().catch(() => ({}))) as {
       result?: T;
-      error?: { message?: string };
+      error?: { code?: string; message?: string };
     };
-    if (!response.ok) throw new Error(payload.error?.message ?? "Errore del server. Riprova.");
+    if (!response.ok) {
+      const code = payload.error?.code ?? `http_${response.status}`;
+      const message = payload.error?.message ?? response.statusText ?? "Risposta senza messaggio.";
+      const error = new Error(`${code}: ${message}`);
+      (error as Error & { code?: string }).code = code;
+      throw error;
+    }
     return payload.result as T;
   }
 
@@ -130,6 +187,7 @@ export const api: ApiClient = {
       title: input.title,
       level: input.level,
       variantCount: input.variantCount,
+      ...(input.ai ? { ai: input.ai } : {}),
       sourceVideo: {
         fileName: input.file.name,
         duration: input.meta.duration,
@@ -262,4 +320,53 @@ export const api: ApiClient = {
   async savePageProfile(profile) {
     await callable("savePageProfile", { profile });
   },
+
+  async getIntegrationStatus() {
+    return callable<IntegrationStatus>("integrationStatus");
+  },
+
+  async testIntegration(provider) {
+    return callable<IntegrationTestResult>("testIntegration", { provider });
+  },
+
+  async notifyIntegration(provider, message) {
+    return callable<IntegrationTestResult>("notifyIntegration", { provider, message });
+  },
+
+  async aiDraft(input) {
+    return callable<AiDraftResult>("aiDraft", input);
+  },
 };
+
+export async function checkBackend(): Promise<BackendHealth> {
+  if (!apiBaseUrl) {
+    return {
+      ok: false,
+      url: "",
+      status: null,
+      message: "VITE_API_BASE_URL (o apiBaseUrl in runtime-config.json) non è impostato.",
+      body: "",
+    };
+  }
+  const url = `${apiBaseUrl}/health`;
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(8_000) });
+    const body = await response.text();
+    return {
+      ok: response.ok,
+      url,
+      status: response.status,
+      message: response.ok ? "Il backend risponde." : `HTTP ${response.status} ${response.statusText}`,
+      body: body.slice(0, 1_000),
+    };
+  } catch (error) {
+    const caught = error as { name?: string; message?: string };
+    return {
+      ok: false,
+      url,
+      status: null,
+      message: `${caught.name ?? "Error"}: ${caught.message ?? "richiesta fallita"}`,
+      body: "",
+    };
+  }
+}
