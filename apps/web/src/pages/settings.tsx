@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Database, Download, Instagram, RefreshCcw, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, Database, Download, Instagram, LogIn, LogOut, RefreshCcw, ShieldCheck, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useIgAccount, useProfile } from "../lib/queries";
@@ -11,7 +11,8 @@ import { Modal } from "../components/ui/modal";
 import { useToast } from "../components/ui/toast";
 
 export function SettingsPage() {
-  const { user } = useAuth();
+  const { user, signInWithGoogle, signOut } = useAuth();
+  const [authBusy, setAuthBusy] = useState(false);
   const { refetch: refetchProfile } = useProfile();
   const { data: igAccount, refetch: refetchIg } = useIgAccount();
   const [params] = useSearchParams();
@@ -54,6 +55,66 @@ export function SettingsPage() {
           {user?.email || "Sessione automatica, nessun accesso richiesto"}
         </p>
       </div>
+
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <LogIn className="h-4 w-4" /> Accesso Google
+            </h2>
+            <p className="mt-1 text-xs text-muted">Stesso account su telefono e computer, in tempo reale.</p>
+          </div>
+          {user?.isGoogle ? (
+            <Badge tone="success">Collegato</Badge>
+          ) : (
+            <Badge tone="neutral">Sessione guest</Badge>
+          )}
+        </div>
+        <div className="space-y-3 p-5 text-sm">
+          {user?.isGoogle ? (
+            <>
+              <p className="text-muted">
+                Accesso come <span className="font-medium text-fg">{user.email || user.displayName}</span>. I lotti e i post
+                sono condivisi tra tutti i tuoi dispositivi.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                loading={authBusy}
+                onClick={() => {
+                  setAuthBusy(true);
+                  void signOut()
+                    .then(() => toast.push({ title: "Disconnesso", tone: "success" }))
+                    .catch((caught) => toast.push({ title: "Disconnessione non riuscita", description: errorMessage(caught), tone: "error" }))
+                    .finally(() => setAuthBusy(false));
+                }}
+              >
+                <LogOut className="h-3.5 w-3.5" /> Esci
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="text-muted">
+                Senza accesso i dati restano su questo dispositivo. Accedi con Google per sincronizzare telefono e
+                computer.
+              </p>
+              <Button
+                size="md"
+                loading={authBusy}
+                onClick={() => {
+                  setAuthBusy(true);
+                  void signInWithGoogle()
+                    .then(() => toast.push({ title: "Accesso Google riuscito", tone: "success" }))
+                    .catch((caught) => toast.push({ title: "Accesso Google non riuscito", description: errorMessage(caught), tone: "error" }))
+                    .finally(() => setAuthBusy(false));
+                }}
+              >
+                <LogIn className="h-4 w-4" /> Accedi con Google
+              </Button>
+            </>
+          )}
+        </div>
+      </Card>
 
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4">
