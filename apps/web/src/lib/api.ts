@@ -3,7 +3,6 @@ import {
   doc,
   getDoc,
   getDocs,
-  limit,
   orderBy,
   query,
   updateDoc,
@@ -182,6 +181,15 @@ function requireOnline(): string {
   return uid;
 }
 
+/** Read a stored date as milliseconds. Accepts ISO strings, numbers and Firestore timestamps. */
+function timeValue(value: unknown): number {
+  if (typeof value === "string") return Date.parse(value) || 0;
+  if (typeof value === "number") return value;
+  const stamp = value as { toDate?: () => Date } | null;
+  if (stamp && typeof stamp.toDate === "function") return stamp.toDate().getTime();
+  return 0;
+}
+
 export const api: ApiClient = {
   async getProfile() {
     const uid = requireOnline();
@@ -192,10 +200,12 @@ export const api: ApiClient = {
 
   async listBatches() {
     const uid = requireOnline();
-    const snap = await getDocs(
-      query(collection(getDb(), "batches"), where("ownerUid", "==", uid), orderBy("createdAt", "desc"), limit(50)),
-    );
-    return snap.docs.map((item) => ({ id: item.id, ...item.data() }) as Batch);
+    // Equality filter only, then sort here: Firestore needs no composite index for this.
+    const snap = await getDocs(query(collection(getDb(), "batches"), where("ownerUid", "==", uid)));
+    return snap.docs
+      .map((item) => ({ id: item.id, ...item.data() }) as Batch)
+      .sort((a, b) => timeValue(b.createdAt) - timeValue(a.createdAt))
+      .slice(0, 50);
   },
 
   async getBatch(batchId) {
@@ -261,23 +271,21 @@ export const api: ApiClient = {
 
   async listPosts(batchId) {
     requireOnline();
-    const snap = await getDocs(
-      query(collection(getDb(), "scheduledPosts"), where("batchId", "==", batchId), orderBy("scheduledAt", "asc")),
-    );
-    return snap.docs.map((item) => ({ id: item.id, ...item.data() }) as ScheduledPost);
+    // Equality filter only, then sort here: Firestore needs no composite index for this.
+    const snap = await getDocs(query(collection(getDb(), "scheduledPosts"), where("batchId", "==", batchId)));
+    return snap.docs
+      .map((item) => ({ id: item.id, ...item.data() }) as ScheduledPost)
+      .sort((a, b) => timeValue(a.scheduledAt) - timeValue(b.scheduledAt));
   },
 
   async listAllPosts() {
     const uid = requireOnline();
-    const snap = await getDocs(
-      query(
-        collection(getDb(), "scheduledPosts"),
-        where("ownerUid", "==", uid),
-        orderBy("scheduledAt", "desc"),
-        limit(100),
-      ),
-    );
-    return snap.docs.map((item) => ({ id: item.id, ...item.data() }) as ScheduledPost);
+    // Equality filter only, then sort here: Firestore needs no composite index for this.
+    const snap = await getDocs(query(collection(getDb(), "scheduledPosts"), where("ownerUid", "==", uid)));
+    return snap.docs
+      .map((item) => ({ id: item.id, ...item.data() }) as ScheduledPost)
+      .sort((a, b) => timeValue(b.scheduledAt) - timeValue(a.scheduledAt))
+      .slice(0, 100);
   },
 
   async getSnapshots(postIds) {

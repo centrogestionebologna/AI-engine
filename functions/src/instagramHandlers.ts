@@ -120,15 +120,24 @@ export const refreshInstagramTokens = onSchedule(
   },
 );
 
+/** Read a stored date as milliseconds. Accepts ISO strings, numbers and Firestore timestamps. */
+function timeValue(value: unknown): number {
+  if (typeof value === "string") return Date.parse(value) || 0;
+  if (typeof value === "number") return value;
+  const stamp = value as { toDate?: () => Date } | null;
+  if (stamp && typeof stamp.toDate === "function") return stamp.toDate().getTime();
+  return 0;
+}
+
 async function countPublishedSince(uid: string, sinceIso: string): Promise<number> {
+  // Equality filters only, then filter in memory: Firestore needs no composite index for this.
   const result = await db
     .collection("scheduledPosts")
     .where("ownerUid", "==", uid)
     .where("status", "==", "published")
-    .where("publishedAt", ">=", sinceIso)
-    .count()
     .get();
-  return result.data().count;
+  const since = Date.parse(sinceIso) || 0;
+  return result.docs.filter((doc) => timeValue(doc.get("publishedAt")) >= since).length;
 }
 
 async function claimPost(postId: string): Promise<{ batchId: string; uid: string } | null> {
@@ -257,15 +266,18 @@ export const publishScheduler = onSchedule(
     secrets: SECRETS_IG,
   },
   async () => {
-    const due = await db
-      .collection("scheduledPosts")
-      .where("status", "==", "scheduled")
-      .where("scheduledAt", "<=", now())
-      .orderBy("scheduledAt", "asc")
-      .limit(5)
-      .get();
+    // Equality filter only, then filter and sort in memory: Firestore needs no composite index for this.
+    const queued = await db.collection("scheduledPosts").where("status", "==", "scheduled").limit(500).get();
+    const nowMs = Date.now();
+    const due = queued.docs
+      .filter((doc) => {
+        const at = timeValue(doc.get("scheduledAt"));
+        return at > 0 && at <= nowMs;
+      })
+      .sort((a, b) => timeValue(a.get("scheduledAt")) - timeValue(b.get("scheduledAt")))
+      .slice(0, 5);
 
-    for (const doc of due.docs) {
+    for (const doc of due) {
       const claimed = await claimPost(doc.id);
       if (!claimed) continue;
       await publishPost(doc.id, claimed.uid);
@@ -277,15 +289,12 @@ export const publishScheduler = onSchedule(
 export const pollMetrics = onSchedule(
   { region: REGION, schedule: "every 15 minutes", timeZone: "Europe/Rome", timeoutSeconds: 300, secrets: SECRETS_IG },
   async () => {
-    const since = new Date(Date.now() - 4 * 86_400_000).toISOString();
-    const posts = await db
-      .collection("scheduledPosts")
-      .where("status", "==", "published")
-      .where("publishedAt", ">=", since)
-      .limit(60)
-      .get();
+    const since = Date.now() - 4 * 86_400_000;
+    // Equality filter only, then filter in memory: Firestore needs no composite index for this.
+    const published = await db.collection("scheduledPosts").where("status", "==", "published").limit(500).get();
+    const posts = published.docs.filter((doc) => timeValue(doc.get("publishedAt")) >= since).slice(0, 60);
 
-    for (const post of posts.docs) {
+    for (const post of posts) {
       const uid = String(post.get("ownerUid"));
       const ig = await db.doc(`igAccounts/${uid}`).get();
       if (!ig.exists || ig.get("status") !== "connected") continue;
