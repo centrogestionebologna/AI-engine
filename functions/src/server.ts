@@ -93,6 +93,10 @@ app.disable("x-powered-by");
 app.use(cors({ origin: true }));
 app.use(express.json({ limit: "1mb" }));
 
+app.get("/", (_req: Request, res: Response) => {
+  res.json({ ok: true, service: "ai-engine", health: "/health" });
+});
+
 app.get("/health", (_req: Request, res: Response) => {
   res.json({ ok: true, service: "server", time: now() });
 });
