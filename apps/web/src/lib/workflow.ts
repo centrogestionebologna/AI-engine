@@ -48,7 +48,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { randomId } from "./utils";
-import { doc, getDoc, setDoc, onSnapshot, type Unsubscribe } from "firebase/firestore";
+import {
+  doc,
+  getDoc,
+  setDoc,
+  onSnapshot,
+  type DocumentReference,
+  type Unsubscribe,
+} from "firebase/firestore";
 import { getDb, getFirebaseAuth } from "./firebase";
 import { isFirebaseConfigured } from "./config";
 
@@ -1565,60 +1572,51 @@ export function createDefaultWorkflow(): Workflow {
   };
 }
 
-const STORAGE_KEY = "ai-engine.workflow.v1";
-
-export function loadWorkflow(): Workflow {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createDefaultWorkflow();
-    const parsed = JSON.parse(raw) as Partial<Workflow>;
-    if (!Array.isArray(parsed.nodes) || parsed.nodes.length === 0) return createDefaultWorkflow();
-    const nodes = parsed.nodes
-      .filter((item): item is WorkflowNode => Boolean(item && providerById[item.provider as ProviderId]))
-      .map((item) => ({
-        id: typeof item.id === "string" ? item.id : randomId("node"),
+/**
+ * Documento Firestore: solo campi definiti, perché Firestore rifiuta un campo
+ * con valore undefined. Un campo rifiutato fa fallire tutto il salvataggio.
+ */
+function toWorkflowDoc(workflow: Workflow): Record<string, unknown> {
+  return {
+    version: 1,
+    name: workflow.name?.trim() ? workflow.name : "Workflow Instagram",
+    updatedAt: workflow.updatedAt?.trim() ? workflow.updatedAt : new Date().toISOString(),
+    nodes: workflow.nodes.map((item) => {
+      const plain: Record<string, unknown> = {
+        id: item.id,
         provider: item.provider,
         connected: item.connected !== false,
         done: item.done === true,
         parallel: item.parallel === true,
-        tasks: Array.isArray(item.tasks)
-          ? item.tasks.filter((task): task is string => typeof task === "string")
-          : undefined,
-      }));
-    if (nodes.length === 0) return createDefaultWorkflow();
-    return {
-      version: 1,
-      name: typeof parsed.name === "string" && parsed.name.trim() ? parsed.name : "Workflow Instagram",
-      nodes,
-      // La data vera del salvataggio: una copia locale non deve sembrare più nuova.
-      updatedAt:
-        typeof parsed.updatedAt === "string" && parsed.updatedAt.trim() ? parsed.updatedAt : "",
-    };
-  } catch {
-    return createDefaultWorkflow();
-  }
+      };
+      const tasks = (item.tasks ?? []).filter((task) => typeof task === "string" && task.length > 0);
+      if (tasks.length > 0) plain.tasks = tasks;
+      return plain;
+    }),
+  };
 }
 
-export async function saveWorkflow(workflow: Workflow): Promise<void> {
-  const next = {
-    ...workflow,
-    updatedAt: workflow.updatedAt?.trim() ? workflow.updatedAt : new Date().toISOString(),
-  };
-  // Cache locally so the app keeps working offline or before Firestore rules are published.
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Storage might be full or blocked: the editor keeps working in memory.
+/** Le scritture partono una dopo l'altra: una modifica non supera quella prima. */
+let writeQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Salva il workflow nel documento dell'account, solo sul server.
+ * Nessuna copia locale: se Firestore rifiuta la scrittura, l'errore arriva alla pagina.
+ */
+export function saveWorkflow(workflow: Workflow): Promise<void> {
+  if (!isFirebaseConfigured) {
+    return Promise.reject(new Error("Firebase non è configurato: il workflow non può essere salvato."));
   }
-  if (!isFirebaseConfigured) return;
   const uid = currentUid();
-  if (!uid) return;
-  try {
-    const ref = doc(getDb(), "workflows", uid);
-    await setDoc(ref, next, { merge: true });
-  } catch (error) {
-    console.warn("workflow_save_failed", (error as Error).message);
+  if (!uid) {
+    return Promise.reject(new Error("Nessun account collegato: accedi con Google per salvare il workflow."));
   }
+  const payload = toWorkflowDoc({ ...workflow, updatedAt: new Date().toISOString() });
+  const run = writeQueue.then(async () => {
+    await setDoc(doc(getDb(), "workflows", uid), payload, { merge: true });
+  });
+  writeQueue = run.catch(() => undefined);
+  return run;
 }
 
 /** uid dell'account Google collegato, oppure null. */
@@ -1642,18 +1640,21 @@ function parseWorkflowDoc(data: Record<string, unknown> | undefined): Workflow |
   if (!Array.isArray(nodesRaw)) return null;
   const nodes = nodesRaw
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
-    .map((item) => ({
-      id: typeof item.id === "string" ? item.id : randomId("node"),
-      provider: item.provider as ProviderId,
-      connected: item.connected !== false,
-      done: item.done === true,
-      parallel: item.parallel === true,
-      tasks: Array.isArray(item.tasks)
+    .map((item) => {
+      const tasks = Array.isArray(item.tasks)
         ? item.tasks.filter((task): task is string => typeof task === "string")
-        : undefined,
-    }))
+        : [];
+      const parsed: WorkflowNode = {
+        id: typeof item.id === "string" ? item.id : randomId("node"),
+        provider: item.provider as ProviderId,
+        connected: item.connected !== false,
+        done: item.done === true,
+        parallel: item.parallel === true,
+      };
+      if (tasks.length > 0) parsed.tasks = tasks;
+      return parsed;
+    })
     .filter((node) => Boolean(providerById[node.provider]));
-  if (nodes.length === 0) return null;
   return {
     version: 1,
     name: typeof data.name === "string" && data.name.trim() ? data.name : "Workflow Instagram",
@@ -1663,6 +1664,21 @@ function parseWorkflowDoc(data: Record<string, unknown> | undefined): Workflow |
         ? data.updatedAt
         : new Date().toISOString(),
   };
+}
+
+/** Crea il documento del workflow al primo accesso, dal vecchio documento condiviso. */
+async function seedWorkflow(ref: DocumentReference): Promise<void> {
+  let seed: Workflow = createDefaultWorkflow();
+  try {
+    const previous = await getDoc(doc(getDb(), "workflows", "main"));
+    const parsed = previous.exists()
+      ? parseWorkflowDoc(previous.data() as Record<string, unknown>)
+      : null;
+    if (parsed) seed = parsed;
+  } catch {
+    // Il vecchio documento non è leggibile: si parte dalla catena iniziale.
+  }
+  await setDoc(ref, toWorkflowDoc(seed), { merge: true });
 }
 
 /**
@@ -1682,22 +1698,12 @@ export function subscribeWorkflow(
       ref,
       (snap) => {
         if (!snap.exists()) {
-          // Primo accesso di questo account: copia il vecchio documento condiviso
-          // se esiste, altrimenti parte dal workflow salvato in questo browser.
-          const fallback = loadWorkflow();
-          void (async () => {
-            try {
-              const previous = await getDoc(doc(getDb(), "workflows", "main"));
-              const parsed = previous.exists()
-                ? parseWorkflowDoc(previous.data() as Record<string, unknown>)
-                : null;
-              const seed = parsed ?? fallback;
-              await setDoc(ref, { ...seed, updatedAt: new Date().toISOString() }, { merge: true });
-            } catch {
-              await setDoc(ref, { ...fallback, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
-            }
-          })();
-          onNext(fallback);
+          // Primo accesso di questo account: crea il documento una volta sola.
+          // Se la scrittura è rifiutata, la pagina mostra l'errore esatto.
+          void seedWorkflow(ref).catch((error) => {
+            console.warn("workflow_seed_failed", (error as Error).message);
+            onError?.(error as Error);
+          });
           return;
         }
         const parsed = parseWorkflowDoc(snap.data() as Record<string, unknown>);

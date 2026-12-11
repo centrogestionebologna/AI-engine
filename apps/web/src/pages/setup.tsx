@@ -150,11 +150,16 @@ export function SetupPage() {
     if (configured("NVIDIA_API_KEY")) activeAi.add("nvidia");
     const next = createDefaultWorkflow();
     next.nodes = next.nodes.map((node) => ({ ...node, connected: true, done: activeAi.has(node.provider) }));
-    void saveWorkflow(next);
-    setWorkflowNote(
+    const note =
       activeAi.size > 0
         ? `Workflow creato con ${next.nodes.length} passi. Attivi in Esegui: ${Array.from(activeAi).join(", ")}.`
-        : "Workflow creato, ma nessuna chiave AI è impostata: i nodi AI restano in Solo test.",
+        : "Workflow creato, ma nessuna chiave AI è impostata: i nodi AI restano in Solo test.";
+    void saveWorkflow(next).then(
+      () => setWorkflowNote(note),
+      (error: unknown) =>
+        setWorkflowNote(
+          `Workflow non salvato sul server: ${error instanceof Error ? error.message : String(error)}`,
+        ),
     );
   };
 

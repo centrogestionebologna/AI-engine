@@ -40,7 +40,6 @@ import {
   createDefaultWorkflow,
   integrationLabels,
   integrationTones,
-  loadWorkflow,
   makeNode,
   providerById,
   providers,
@@ -230,8 +229,11 @@ export function WorkflowMapPage() {
   const { user, error: authError } = useAuth();
   const { data: igAccount } = useIgAccount();
   const apiBaseUrl = useApiBaseUrl();
-  const [workflow, setWorkflow] = useState<Workflow>(() => loadWorkflow());
-  const lastAppliedRef = useRef<string>(loadWorkflow().updatedAt);
+  // Nessuna copia locale: il workflow arriva solo dal documento Firestore dell'account.
+  const [workflow, setWorkflow] = useState<Workflow>(() => createDefaultWorkflow());
+  const workflowRef = useRef<Workflow>(workflow);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -286,19 +288,31 @@ export function WorkflowMapPage() {
     return () => document.removeEventListener("click", close);
   }, [menuFor]);
 
+  useEffect(() => {
+    workflowRef.current = workflow;
+  }, [workflow]);
+
   // Firestore è l'unica copia del workflow: ogni istantanea arriva tale e quale
-  // su telefono e computer, senza confronti con la copia locale.
+  // su telefono e computer.
   useEffect(() => {
     if (!user?.uid) {
       setSynced(!isFirebaseConfigured);
       return;
     }
     setSynced(false);
-    const unsubscribe = subscribeWorkflow(user.uid, (incoming) => {
-      lastAppliedRef.current = incoming.updatedAt;
-      setWorkflow(incoming);
-      setSynced(true);
-    });
+    setSyncError(null);
+    const unsubscribe = subscribeWorkflow(
+      user.uid,
+      (incoming) => {
+        setWorkflow(incoming);
+        setSyncError(null);
+        setSynced(true);
+      },
+      (error) => {
+        setSyncError(technicalDetail(error));
+        setSynced(true);
+      },
+    );
     // Se le regole Firestore bloccano la lettura, la pagina non resta in attesa.
     const timer = window.setTimeout(() => setSynced(true), 5_000);
     return () => {
@@ -307,12 +321,18 @@ export function WorkflowMapPage() {
     };
   }, [user?.uid]);
 
+  /** Scrive solo sul server e mostra l'errore esatto se Firestore rifiuta. */
+  const persist = (next: Workflow) => {
+    void saveWorkflow(next)
+      .then(() => setSaveError(null))
+      .catch((error) => setSaveError(technicalDetail(error)));
+  };
+
   const commit = (nodes: WorkflowNode[]) => {
     const copy = nodes.map((node, index) => (index === 0 ? { ...node, connected: true } : node));
-    const next: Workflow = { ...workflow, nodes: copy, updatedAt: new Date().toISOString() };
-    lastAppliedRef.current = next.updatedAt;
+    const next: Workflow = { ...workflowRef.current, nodes: copy, updatedAt: new Date().toISOString() };
     setWorkflow(next);
-    void saveWorkflow(next);
+    persist(next);
     setSavedAt(new Date().toISOString());
   };
 
@@ -417,9 +437,8 @@ export function WorkflowMapPage() {
   const resetWorkflow = () => {
     if (!window.confirm("Riportare il workflow alla catena iniziale? Le modifiche locali vanno perse.")) return;
     const next = createDefaultWorkflow();
-    lastAppliedRef.current = next.updatedAt;
     setWorkflow(next);
-    void saveWorkflow(next);
+    persist(next);
     setSelectedId(null);
     setDetailsOpen(false);
     setSavedAt(new Date().toISOString());
@@ -803,6 +822,23 @@ export function WorkflowMapPage() {
         </span>
       </div>
 
+      {saveError ? (
+        <div className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-xs">
+          <p className="font-semibold text-danger">Salvataggio non riuscito: il workflow non è sul server</p>
+          <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] text-danger">{saveError}</pre>
+          <p className="mt-1 text-muted">
+            Pubblica le regole Firestore (`firebase deploy --only firestore:rules`) e riprova.
+          </p>
+        </div>
+      ) : null}
+
+      {syncError ? (
+        <div className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-xs">
+          <p className="font-semibold text-danger">Lettura in tempo reale non riuscita</p>
+          <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-[11px] text-danger">{syncError}</pre>
+        </div>
+      ) : null}
+
       {authError ? (
         <div className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-xs">
           <p className="font-semibold text-danger">Sessione Firebase non avviata</p>
@@ -827,10 +863,13 @@ export function WorkflowMapPage() {
               aria-label="Nome del workflow"
               value={workflow.name}
               onChange={(event) => {
-                const next = { ...workflow, name: event.target.value, updatedAt: new Date().toISOString() };
-                lastAppliedRef.current = next.updatedAt;
+                const next: Workflow = {
+                  ...workflowRef.current,
+                  name: event.target.value,
+                  updatedAt: new Date().toISOString(),
+                };
                 setWorkflow(next);
-                void saveWorkflow(next);
+                persist(next);
               }}
               className="min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-sm font-semibold focus:outline-none"
             />
