@@ -582,6 +582,40 @@ export function WorkflowMapPage() {
         return;
       }
 
+      if (definition.id === "video") {
+        setTestResult({
+          provider: definition.id,
+          result: {
+            ok: true,
+            code: "ready",
+            message: `Nessun collegamento al backend e nessuna chiave servono per il Video sorgente. Il file si sceglie e si controlla nel browser in "Nuovo lotto" (MP4 o MOV, massimo ${LIMITS.maxDurationSeconds} secondi e ${Math.round(LIMITS.maxVideoBytes / (1024 * 1024))} MB). Apri Nuovo lotto per caricarlo.`,
+          },
+        });
+        return;
+      }
+
+      if (definition.integration === "native") {
+        const messages: Record<string, string> = {
+          cloudflare:
+            "La webapp è già servita da Cloudflare: se stai vedendo queste pagine, il collegamento funziona. Non c'è nessuna chiave da verificare in questo nodo.",
+          metrics:
+            "Non serve un adattatore separato: le metriche si leggono dopo la prima pubblicazione, diretta o tramite un'app collegata come Buffer, e compaiono in Analisi.",
+          meta:
+            "Meta Business Suite è facoltativo: serve solo per pagina e permessi. Se pubblichi tramite un'app collegata come Buffer, non ti serve collegarlo qui.",
+        };
+        setTestResult({
+          provider: definition.id,
+          result: {
+            ok: true,
+            code: "ready",
+            message:
+              messages[definition.id] ??
+              `${definition.name} fa già parte del motore: non serve un adattatore separato nel backend e non ci sono chiavi da verificare qui.`,
+          },
+        });
+        return;
+      }
+
       if (definition.integration === "adapter" && definition.testable) {
         if (!readiness.backend) {
           setTestResult({
