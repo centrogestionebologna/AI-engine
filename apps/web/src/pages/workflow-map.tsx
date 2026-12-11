@@ -240,6 +240,7 @@ export function WorkflowMapPage() {
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [runOpen, setRunOpen] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [synced, setSynced] = useState(!isFirebaseConfigured);
   const [connecting, setConnecting] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("Reel di prova");
@@ -285,19 +286,25 @@ export function WorkflowMapPage() {
     return () => document.removeEventListener("click", close);
   }, [menuFor]);
 
-  // Keep the workflow in sync across devices in real time, per Google account.
+  // Firestore è l'unica copia del workflow: ogni istantanea arriva tale e quale
+  // su telefono e computer, senza confronti con la copia locale.
   useEffect(() => {
-    if (!user?.uid) return;
+    if (!user?.uid) {
+      setSynced(!isFirebaseConfigured);
+      return;
+    }
+    setSynced(false);
     const unsubscribe = subscribeWorkflow(user.uid, (incoming) => {
-      setWorkflow((prev) => {
-        if (prev && prev.updatedAt && incoming.updatedAt && incoming.updatedAt <= prev.updatedAt && incoming.updatedAt <= (lastAppliedRef.current || "")) {
-          return prev;
-        }
-        lastAppliedRef.current = incoming.updatedAt;
-        return incoming;
-      });
+      lastAppliedRef.current = incoming.updatedAt;
+      setWorkflow(incoming);
+      setSynced(true);
     });
-    return unsubscribe;
+    // Se le regole Firestore bloccano la lettura, la pagina non resta in attesa.
+    const timer = window.setTimeout(() => setSynced(true), 5_000);
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
   }, [user?.uid]);
 
   const commit = (nodes: WorkflowNode[]) => {
@@ -787,8 +794,12 @@ export function WorkflowMapPage() {
           Instagram {readiness.instagram ? "collegato" : "da collegare"}
         </Badge>
         <span className="inline-flex items-center gap-1.5 text-muted sm:ml-auto">
-          <RefreshCw className="h-3 w-3" />
-          {savedAt ? `Salvato ${new Date(savedAt).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}` : "Salvataggio automatico"}
+          <RefreshCw className={cn("h-3 w-3", synced ? "" : "animate-spin")} />
+          {!synced
+            ? "Sincronizzazione…"
+            : savedAt
+              ? `Salvato ${new Date(savedAt).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}`
+              : "Salvataggio automatico"}
         </span>
       </div>
 

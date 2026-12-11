@@ -1590,7 +1590,9 @@ export function loadWorkflow(): Workflow {
       version: 1,
       name: typeof parsed.name === "string" && parsed.name.trim() ? parsed.name : "Workflow Instagram",
       nodes,
-      updatedAt: new Date().toISOString(),
+      // La data vera del salvataggio: una copia locale non deve sembrare più nuova.
+      updatedAt:
+        typeof parsed.updatedAt === "string" && parsed.updatedAt.trim() ? parsed.updatedAt : "",
     };
   } catch {
     return createDefaultWorkflow();
