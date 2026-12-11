@@ -8,6 +8,7 @@ import { NewBatchPage } from "./pages/new-batch";
 import { BatchDetailPage } from "./pages/batch-detail";
 import { AnalyticsPage } from "./pages/analytics";
 import { SettingsPage } from "./pages/settings";
+import { ProfilePage } from "./pages/profile";
 import { SetupPage } from "./pages/setup";
 import { StudioPage } from "./pages/studio";
 import { AdminLayout } from "./pages/admin/admin-layout";
@@ -29,6 +30,7 @@ export function App() {
         <Route path="app/analisi" element={<AnalyticsPage />} />
         <Route path="app/studio" element={<StudioPage />} />
         <Route path="app/impostazioni" element={<SettingsPage />} />
+        <Route path="app/profilo" element={<ProfilePage />} />
         <Route path="app/configurazione" element={<SetupPage />} />
 
         <Route path="admin" element={<AdminLayout />}>

@@ -24,7 +24,7 @@ export {
   refreshBatchMetrics,
 } from "./instagramHandlers.js";
 
-export { ensureProfile } from "./user.js";
+export { ensureProfile, recordSignIn, getMyAccount } from "./user.js";
 
 export {
   adminGetOverview,

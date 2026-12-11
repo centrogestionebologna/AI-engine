@@ -11,6 +11,7 @@ import {
 } from "firebase/auth";
 import { getFirebaseAuth } from "./firebase";
 import { isFirebaseConfigured } from "./config";
+import { api } from "./api";
 
 export interface AuthUser {
   uid: string;
@@ -29,6 +30,18 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+/** Ultimo account già salvato in appUsers, per non ripetere la chiamata. */
+let recordedUid: string | null = null;
+
+/** Salva l'utente nella raccolta dedicata appUsers a ogni nuovo accesso. */
+function recordAccount(authUser: AuthUser): void {
+  if (recordedUid === authUser.uid) return;
+  recordedUid = authUser.uid;
+  void api.recordSignIn().catch(() => {
+    recordedUid = null;
+  });
+}
 
 const googleProvider = new GoogleAuthProvider();
 
@@ -142,8 +155,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void firebaseSignOut(auth);
         return;
       }
-      setUser(toAuthUser(firebaseUser));
+      const authUser = toAuthUser(firebaseUser);
+      setUser(authUser);
       setError(null);
+      recordAccount(authUser);
     };
 
     // La pagina di accesso appare solo dopo che stato di autenticazione e
@@ -257,6 +272,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const auth = getFirebaseAuth();
       setAutoLogin(false);
+      recordedUid = null;
       await firebaseSignOut(auth);
     } catch (caught) {
       const message = errorText(caught).message;

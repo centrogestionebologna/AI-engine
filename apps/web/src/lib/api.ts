@@ -113,6 +113,17 @@ export interface SetupSaveResult {
   checkedAt: string;
 }
 
+export interface AccountRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoUrl: string | null;
+  provider: string;
+  createdAt: string;
+  lastSeenAt: string;
+  signIns: number;
+}
+
 export interface BufferChannel {
   id: string;
   name: string;
@@ -171,6 +182,8 @@ export interface ApiClient {
   }): Promise<FreebuffTasksResult>;
   getSetupStatus(): Promise<SetupStatus>;
   saveSetupSecrets(values: Record<string, string>): Promise<SetupSaveResult>;
+  recordSignIn(): Promise<AccountRecord>;
+  getMyAccount(): Promise<AccountRecord | null>;
   bufferChannels(): Promise<BufferChannelsResult>;
   bufferSchedule(input: {
     text: string;
@@ -432,6 +445,14 @@ export const api: ApiClient = {
 
   async saveSetupSecrets(values) {
     return callable<SetupSaveResult>("saveSetupSecrets", { values });
+  },
+
+  async recordSignIn() {
+    return callable<AccountRecord>("recordSignIn");
+  },
+
+  async getMyAccount() {
+    return callable<AccountRecord | null>("getMyAccount");
   },
 
   async bufferChannels() {

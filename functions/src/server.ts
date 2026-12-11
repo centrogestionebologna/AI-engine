@@ -21,7 +21,7 @@ import {
   startInstagramAuth,
 } from "./instagramHandlers.js";
 import { cleanupRetention, deleteAccount, exportAccountData, health } from "./account.js";
-import { ensureProfile } from "./user.js";
+import { ensureProfile, getMyAccount, recordSignIn } from "./user.js";
 import {
   adminGetEngineSettings,
   adminGetOverview,
@@ -56,6 +56,8 @@ const callables: Record<string, Runnable> = {
   exportAccountData,
   deleteAccount,
   ensureProfile,
+  recordSignIn,
+  getMyAccount,
   health,
   savePageProfile,
   adminPageProfileStats,

@@ -10,6 +10,7 @@ import {
   Plus,
   Settings,
   SlidersHorizontal,
+  UserRound,
   Wrench,
   X,
 } from "lucide-react";
@@ -29,6 +30,7 @@ const navItems = [
 ];
 
 const toolItems = [
+  { to: "/app/profilo", label: "Profilo", icon: UserRound },
   { to: "/admin/motore", label: "Motore e soglie", icon: SlidersHorizontal },
   { to: "/admin/playbook", label: "Playbook", icon: BookOpen },
   { to: "/app/impostazioni", label: "Instagram", icon: Settings },

@@ -29,6 +29,11 @@ service cloud.firestore {
         && request.resource.data.displayName.size() <= 60;
     }
 
+    // Account della webapp (raccolta dedicata). Solo il backend scrive e legge.
+    match /appUsers/{uid} {
+      allow read, write: if false;
+    }
+
     // Public view of the linked account: username, avatar, status, expiry.
     match /igAccounts/{uid} {
       allow get: if isSelf(uid);
