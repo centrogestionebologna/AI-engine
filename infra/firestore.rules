@@ -29,9 +29,11 @@ service cloud.firestore {
         && request.resource.data.displayName.size() <= 60;
     }
 
-    // Account della webapp (raccolta dedicata). Solo il backend scrive e legge.
+    // Account della webapp (raccolta dedicata). Il browser legge solo il proprio;
+    // scrive solo il backend con l'Admin SDK.
     match /appUsers/{uid} {
-      allow read, write: if false;
+      allow get, list: if isSelf(uid);
+      allow write: if false;
     }
 
     // Public view of the linked account: username, avatar, status, expiry.
@@ -172,6 +174,13 @@ service cloud.firestore {
       allow get, list: if isSelf(uid);
       allow create, update: if isSelf(uid);
       allow delete: if false;
+    }
+
+    // Vecchio documento condiviso del workflow: sola lettura, serve alla prima
+    // copia dentro workflows/<uid>. Il salvataggio usa solo il documento per account.
+    match /workflows/main {
+      allow get: if signedIn();
+      allow write: if false;
     }
 
     // Counters used for rate limiting are private to the backend.
