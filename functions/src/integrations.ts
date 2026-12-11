@@ -23,6 +23,7 @@ const PROVIDERS: ProviderSpec[] = [
   { id: "gemini", label: "Google Gemini", keys: ["GEMINI_API_KEY"], adapter: true, note: "Genera hashtag; il test fa una generazione minima." },
   { id: "mistral", label: "Mistral", keys: ["MISTRAL_API_KEY"], adapter: true, note: "Modello europeo; il test fa una generazione minima." },
   { id: "groq", label: "Groq", keys: ["GROQ_API_KEY"], adapter: true, note: "Inferenza molto rapida; il test fa una generazione minima." },
+  { id: "grok", label: "Grok (xAI)", keys: ["XAI_API_KEY"], adapter: true, note: "Modelli Grok via API xAI; il test fa una generazione minima. La chiave xAI è a pagamento dopo i crediti iniziali: non confondere Grok con Groq." },
   { id: "openrouter", label: "OpenRouter", keys: ["OPENROUTER_API_KEY"], adapter: true, note: "Molti modelli gratuiti con una sola chiave; il test fa una generazione minima." },
   { id: "nvidia", label: "NVIDIA NIM", keys: ["NVIDIA_API_KEY"], adapter: true, note: "Modelli open-weight; il test fa una generazione minima." },
   { id: "elevenlabs", label: "ElevenLabs", keys: ["ELEVENLABS_API_KEY"], adapter: false, note: "Serve un adattatore per la sintesi vocale." },
@@ -91,7 +92,7 @@ export const testIntegration = onCall({ region: REGION, timeoutSeconds: 60 }, as
     };
   }
 
-  if (["chatgpt", "claude", "gemini", "mistral", "groq", "openrouter", "nvidia"].includes(id)) {
+  if (["chatgpt", "claude", "gemini", "mistral", "groq", "grok", "openrouter", "nvidia"].includes(id)) {
     return testAiProvider(id as Parameters<typeof testAiProvider>[0]);
   }
 

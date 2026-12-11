@@ -49,6 +49,10 @@ services:
         sync: false
       - key: GROQ_MODEL
         value: openai/gpt-oss-20b
+      - key: XAI_API_KEY
+        sync: false
+      - key: XAI_MODEL
+        value: grok-4.3
       - key: OPENROUTER_API_KEY
         sync: false
       - key: OPENROUTER_MODEL

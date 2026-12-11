@@ -3,17 +3,23 @@ import { useNavigate } from "react-router-dom";
 import { Check, Info } from "lucide-react";
 import {
   LIMITS,
+  MAX_SOURCE_TEXT_CHARS,
   TRANSFORMATION_LEVELS,
   batchInputSchema,
+  classifySourceUrl,
+  imageClipDurationSeconds,
   suggestTitle,
+  validateImageFile,
+  validateSourceUrl,
   type Level,
+  type SourceKind,
 } from "@app/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { clearPendingVideo, getPendingVideo } from "../lib/pending";
-import { cn, errorMessage } from "../lib/utils";
+import { cn, errorMessage, readImageMeta } from "../lib/utils";
 import { VideoDropzone, type SelectedVideo } from "../components/video-dropzone";
-import { Button, Card, Field, Input, Progress } from "../components/ui";
+import { Button, Card, Field, Input, Progress, Textarea } from "../components/ui";
 import { useToast } from "../components/ui/toast";
 
 const counts = [3, 5, 10] as const;
@@ -23,6 +29,11 @@ export function NewBatchPage() {
   const [video, setVideo] = useState<SelectedVideo | null>(
     pending ? { file: pending.file, meta: pending.meta } : null,
   );
+  const [sourceKind, setSourceKind] = useState<SourceKind>("video");
+  const [image, setImage] = useState<{ file: File; width: number; height: number } | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [sourceText, setSourceText] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
   const [title, setTitle] = useState(() => suggestTitle(1));
   const [level, setLevel] = useState<Level>("medium");
   const [variantCount, setVariantCount] = useState<number>(10);
@@ -33,25 +44,75 @@ export function NewBatchPage() {
   const toast = useToast();
   const busy = progress !== null;
 
+  const canSubmit =
+    sourceKind === "video" ? Boolean(video)
+    : sourceKind === "image" ? Boolean(image)
+    : sourceKind === "text" ? sourceText.trim().length >= 2
+    : validateSourceUrl(sourceUrl).length === 0;
+
+  const handleImage = async (file: File | undefined) => {
+    if (!file) return;
+    setImageError(null);
+    const basic = validateImageFile(file);
+    if (basic.length > 0) { setImageError(basic[0]); return; }
+    try {
+      const meta = await readImageMeta(file);
+      if (meta.width < 240 || meta.height < 240) { setImageError("L'immagine è troppo piccola (minimo 240 px per lato)."); return; }
+      setImage({ file, width: meta.width, height: meta.height });
+    } catch (caught) {
+      setImageError(caught instanceof Error ? caught.message : "File non valido.");
+    }
+  };
+
   const submit = async () => {
     setError(null);
-    if (!video) {
-      setError("Scegli prima un video MP4 o MOV.");
-      return;
+    if (sourceKind === "video" && !video) { setError("Scegli prima un video MP4 o MOV."); return; }
+    if (sourceKind === "image" && !image) { setError("Scegli prima un'immagine JPG, PNG o WebP."); return; }
+    if (sourceKind === "text" && sourceText.trim().length < 2) { setError("Scrivi almeno qualche parola di testo."); return; }
+    if (sourceKind === "link") {
+      const urlErrors = validateSourceUrl(sourceUrl);
+      if (urlErrors.length > 0) { setError(urlErrors[0]); return; }
     }
     const parsed = batchInputSchema.safeParse({
       title,
       level,
       variantCount,
-      sourceVideo: {
-        fileName: video.file.name,
-        duration: video.meta.duration,
-        width: video.meta.width,
-        height: video.meta.height,
-        size: video.file.size,
-        mime: video.file.type || "video/mp4",
-        r2Key: "pending",
-      },
+      sourceKind,
+      ...(sourceKind === "link" ? { sourceUrl: sourceUrl.trim() } : {}),
+      ...(sourceKind === "text" ? { sourceText: sourceText.trim() } : {}),
+      ...(sourceKind === "video" && video ? {
+        sourceVideo: {
+          fileName: video.file.name,
+          duration: video.meta.duration,
+          width: video.meta.width,
+          height: video.meta.height,
+          size: video.file.size,
+          mime: video.file.type || "video/mp4",
+          r2Key: "pending",
+        },
+      } : {}),
+      ...(sourceKind === "image" && image ? {
+        sourceVideo: {
+          fileName: image.file.name,
+          duration: imageClipDurationSeconds(level),
+          width: image.width,
+          height: image.height,
+          size: image.file.size,
+          mime: image.file.type || "image/jpeg",
+          r2Key: "pending",
+        },
+      } : {}),
+      ...(sourceKind === "text" || sourceKind === "link" ? {
+        sourceVideo: {
+          fileName: sourceKind === "link" ? "link" : "testo",
+          duration: imageClipDurationSeconds(level),
+          width: 720,
+          height: 1280,
+          size: 1024,
+          mime: "image/png",
+          r2Key: "pending",
+        },
+      } : {}),
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "Controlla i dati del lotto.");
@@ -60,7 +121,13 @@ export function NewBatchPage() {
     setProgress(0);
     try {
       const batchId = await api.createBatch(
-        { file: video.file, meta: video.meta, title, level, variantCount },
+        sourceKind === "video" && video
+          ? { file: video.file, meta: video.meta, sourceKind, title, level, variantCount }
+          : sourceKind === "image" && image
+            ? { file: image.file, meta: { duration: imageClipDurationSeconds(level), width: image.width, height: image.height }, sourceKind, title, level, variantCount }
+            : sourceKind === "text"
+              ? { sourceKind, sourceText: sourceText.trim(), title, level, variantCount }
+              : { sourceKind, sourceUrl: sourceUrl.trim(), title, level, variantCount },
         (percent) => setProgress(percent),
       );
       clearPendingVideo();
@@ -77,20 +144,82 @@ export function NewBatchPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <div>
         <p className="eyebrow">Nuovo lotto</p>
-        <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">Da un video a 10 varianti</h1>
+        <h1 className="mt-1 text-2xl font-semibold sm:text-3xl">Da una fonte a 10 varianti</h1>
         <p className="mt-1 text-sm text-muted">
-          Carica il girato, scegli il livello di trasformazione e quante varianti vuoi. Puoi rivedere e cambiare tutto
-          prima della conferma finale.
+          Video, immagine, testo o link: scegli la fonte, imposti livello e varianti. Il workflow gira comunque.
+          Puoi rivedere e cambiare tutto prima della conferma finale.
         </p>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
         <Card className="space-y-5 p-5">
           <div>
-            <h2 className="text-sm font-semibold">1. Video</h2>
-            <p className="mt-0.5 text-xs text-muted">Solo file tuoi, MP4 o MOV, massimo {LIMITS.maxDurationSeconds} s.</p>
+            <h2 className="text-sm font-semibold">1. Fonte</h2>
+            <p className="mt-0.5 text-xs text-muted">Video, immagine, testo o link: il lotto parte in ogni caso.</p>
+            <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Tipo di fonte">
+              {([
+                ["video", "Video"],
+                ["image", "Immagine"],
+                ["text", "Testo"],
+                ["link", "Link"],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="radio"
+                  aria-checked={sourceKind === key}
+                  disabled={busy}
+                  onClick={() => setSourceKind(key)}
+                  className={cn("rounded-xl border px-4 py-2 text-sm font-medium transition-colors",
+                    sourceKind === key ? "border-brand bg-brand-soft" : "border-line bg-surface hover:bg-elevated")}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="mt-3">
-              <VideoDropzone value={video} onChange={setVideo} disabled={busy} />
+              {sourceKind === "video" ? (
+                <>
+                  <p className="mb-2 text-xs text-muted">Solo file tuoi, MP4 o MOV, massimo {LIMITS.maxDurationSeconds} s.</p>
+                  <VideoDropzone value={video} onChange={setVideo} disabled={busy} />
+                </>
+              ) : sourceKind === "image" ? (
+                <div className="space-y-2">
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                    disabled={busy}
+                    onChange={(event) => void handleImage(event.target.files?.[0])}
+                    className="block w-full max-w-md rounded-xl border border-line bg-surface px-3 py-2.5 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-elevated file:px-3 file:py-1.5 file:text-xs file:font-medium"
+                  />
+                  <p className="text-xs text-muted">JPG, PNG o WebP. Il motore crea clip verticali con zoom e ritmo diversi per variante.</p>
+                  {image ? (
+                    <p className="text-xs font-medium">{image.file.name} · {image.width}×{image.height}</p>
+                  ) : null}
+                  {imageError ? <p className="text-xs font-medium text-danger" role="alert">{imageError}</p> : null}
+                </div>
+              ) : sourceKind === "text" ? (
+                <div className="space-y-2">
+                  <Field label="Testo di partenza" htmlFor="source-text" hint={`Massimo ${MAX_SOURCE_TEXT_CHARS} caratteri. L'AI lo usa per brief e didascalie; il rendering mostra il testo sulla card.`}>
+                    <Textarea id="source-text" value={sourceText} onChange={(event) => setSourceText(event.target.value)} rows={6} maxLength={MAX_SOURCE_TEXT_CHARS} disabled={busy} placeholder="Incolla qui il testo, il brief o l'idea da trasformare…" />
+                  </Field>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <Field label="Link" htmlFor="source-url" hint="Incolla per intero un link pubblico: pagina web, profilo o post Instagram, YouTube o altro. Il link entra come materiale per l'AI: il motore non scarica i media dal link, crea la card dal testo/didascalia.">
+                    <Input id="source-url" type="url" value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} disabled={busy} placeholder="https://…" />
+                  </Field>
+                  {sourceUrl.trim() ? (
+                    <p className="text-xs text-muted">
+                      {classifySourceUrl(sourceUrl) === "instagram"
+                        ? "Link Instagram: verrà passato all'AI come materiale del lotto."
+                        : classifySourceUrl(sourceUrl) === "video"
+                          ? "Link a un video: verrà passato all'AI come materiale del lotto (il media non viene scaricato)."
+                          : "Link generico: verrà passato all'AI come materiale del lotto."}
+                    </p>
+                  ) : null}
+                </div>
+              )}
             </div>
           </div>
 
@@ -178,15 +307,15 @@ export function NewBatchPage() {
           {progress !== null ? (
             <div className="space-y-2 rounded-xl border border-line bg-elevated p-3">
               <div className="flex justify-between text-xs text-muted">
-                <span>{progress < 100 ? "Caricamento del video" : "Generazione in corso"}</span>
+                <span>{progress < 100 ? "Caricamento della fonte" : "Generazione in corso"}</span>
                 <span>{progress}%</span>
               </div>
-              <Progress value={progress} label="Caricamento del video" />
+              <Progress value={progress} label="Caricamento della fonte" />
             </div>
           ) : null}
 
           <div className="flex flex-wrap items-center gap-3">
-            <Button variant="accent" size="lg" onClick={() => void submit()} loading={busy} disabled={!video}>
+            <Button variant="accent" size="lg" onClick={() => void submit()} loading={busy} disabled={!canSubmit}>
               Avvia la generazione
             </Button>
             <Button variant="ghost" onClick={() => navigate("/app")} disabled={busy}>

@@ -80,6 +80,9 @@ export type Variant = z.infer<typeof VariantSchema>;
 
 export type Genome = Partial<Record<FactorId, string>>;
 
+export const SourceKindSchema = z.enum(["video", "image", "text", "link"]);
+export type SourceKind = z.infer<typeof SourceKindSchema>;
+
 export const SourceVideoSchema = z.object({
   r2Key: z.string(),
   fileName: z.string(),
@@ -91,6 +94,13 @@ export const SourceVideoSchema = z.object({
 });
 export type SourceVideo = z.infer<typeof SourceVideoSchema>;
 
+export const SourceInputSchema = z.object({
+  kind: SourceKindSchema,
+  sourceUrl: z.string().trim().max(2_000).optional(),
+  sourceText: z.string().trim().max(8_000).optional(),
+});
+export type SourceInput = z.infer<typeof SourceInputSchema>;
+
 export const BatchSchema = z.object({
   id: z.string(),
   ownerUid: z.string(),
@@ -99,6 +109,9 @@ export const BatchSchema = z.object({
   level: LevelSchema,
   variantCount: z.number().int().min(1).max(LIMITS.maxVariantsPerBatch),
   sourceVideo: SourceVideoSchema,
+  sourceKind: SourceKindSchema.default("video"),
+  sourceText: z.string().max(8_000).nullable().optional(),
+  sourceUrl: z.string().max(2_000).nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   error: z.string().nullable(),

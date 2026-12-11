@@ -246,3 +246,91 @@ export function targetFrame(width: number, height: number): RenderTarget {
   const targetWidth = Math.max(360, Number(process.env.RENDER_WIDTH ?? 1080));
   return { width: targetWidth, height: Math.round((targetWidth * 16) / 9 / 2) * 2 };
 }
+
+
+export interface ImageProbe {
+  width: number;
+  height: number;
+}
+
+/** Read still-image dimensions from the ffmpeg banner (no ffprobe in this image). */
+export async function probeImage(filePath: string): Promise<ImageProbe> {
+  const probe = await probeVideo(filePath);
+  return { width: probe.width, height: probe.height };
+}
+
+/**
+ * Still image (looped) or text/link source -> short 9:16 clip.
+ * For images the zoom/pan Ken Burns effect comes from the per-variant zoom
+ * baked into `params`. For text and link sources there is no picture: a dark
+ * 9:16 card with the overlay text is rendered instead (inputPath may be a
+ * generated caption file, or empty when params.overlayText carries the text).
+ */
+export function buildImageRenderArgs(opts: {
+  input: string | null;
+  output: string;
+  params: VariantParams;
+  target: RenderTarget;
+  durationSeconds: number;
+  text?: string;
+  fontFile?: string;
+}): string[] {
+  const { params, target, durationSeconds } = opts;
+  const seconds = Math.max(3, Math.min(durationSeconds, 30));
+  const label = (opts.text ?? params.overlayText ?? "").replace(/:/g, "\:").replace(/'/g, "\'");
+  const common = [
+    "-y", "-hide_banner", "-loglevel", "error",
+    "-framerate", "30",
+    "-loop", "1",
+    "-t", seconds.toFixed(2),
+  ];
+  const encode = [
+    "-c:v", "libx264",
+    "-preset", process.env.RENDER_PRESET ?? params.encoding.preset,
+    "-crf", String(params.encoding.crf),
+    "-profile:v", params.encoding.profile,
+    "-pix_fmt", "yuv420p",
+    "-g", "60",
+    "-r", "30",
+    "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-ar", "48000",
+    "-movflags", "+faststart", "-max_muxing_queue_size", "1024",
+  ];
+
+  if (opts.input) {
+    const filter = buildFilter(params, target, false).replace(/,aresample=48000$/, "");
+    return [...common, "-i", opts.input, "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+      "-vf", filter, ...encode.filter((v) => v !== "-c:a" && v !== "aac" && v !== "-b:a" && v !== "128k" && v !== "-ac" && v !== "2" && v !== "-ar" && v !== "48000"),
+      "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-ar", "48000",
+      "-movflags", "+faststart", "-max_muxing_queue_size", "1024", opts.output];
+  }
+
+  const safeLabel = label || "AI-engine";
+  const draw = `drawtext=text='${safeLabel}':fontsize=44:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.55:boxborderw=24,format=yuv420p`;
+  return [...common,
+    "-f", "lavfi", "-i", `color=c=0x111827:s=${target.width}x${target.height}`,
+    "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+    "-vf", draw,
+    ...encode, opts.output];
+}
+
+export async function renderImageVariant(opts: {
+  inputPath: string | null;
+  outputPath: string;
+  params: VariantParams;
+  target: RenderTarget;
+  durationSeconds: number;
+  text?: string;
+}): Promise<number> {
+  await runFfmpeg(
+    buildImageRenderArgs({
+      input: opts.inputPath,
+      output: opts.outputPath,
+      params: opts.params,
+      target: opts.target,
+      durationSeconds: opts.durationSeconds,
+      text: opts.text,
+    }),
+  );
+  const info = await stat(opts.outputPath);
+  return info.size;
+}

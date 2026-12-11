@@ -1,5 +1,14 @@
 import { z } from "zod";
-import { ALLOWED_VIDEO_EXT, ALLOWED_VIDEO_MIME, LIMITS } from "./config.js";
+import {
+  ALLOWED_IMAGE_EXT,
+  ALLOWED_IMAGE_MIME,
+  ALLOWED_VIDEO_EXT,
+  ALLOWED_VIDEO_MIME,
+  LIMITS,
+  MAX_IMAGE_BYTES,
+  MAX_SOURCE_TEXT_CHARS,
+  MAX_SOURCE_URL_CHARS,
+} from "./config.js";
 import { LevelSchema } from "./types.js";
 
 export const emailSchema = z
@@ -38,6 +47,9 @@ export const batchInputSchema = z.object({
     .int()
     .min(3, "Scegli almeno 3 varianti.")
     .max(LIMITS.maxVariantsPerBatch, `Massimo ${LIMITS.maxVariantsPerBatch} varianti per lotto.`),
+  sourceKind: z.enum(["video", "image", "text", "link"]).optional(),
+  sourceUrl: z.string().trim().max(MAX_SOURCE_URL_CHARS).optional(),
+  sourceText: z.string().trim().max(MAX_SOURCE_TEXT_CHARS).optional(),
   sourceVideo: z.object({
     fileName: z.string().min(1),
     duration: z
@@ -53,7 +65,7 @@ export const batchInputSchema = z.object({
       .min(LIMITS.minVideoBytes, "Il file è troppo piccolo."),
     mime: z.enum(ALLOWED_VIDEO_MIME),
     r2Key: z.string().min(1),
-  }),
+  }).optional(),
 });
 
 export const captionSchema = z
@@ -141,4 +153,38 @@ export function magicBytesAreVideo(head: Uint8Array): boolean {
   const ascii = (start: number, end: number) =>
     String.fromCharCode(...Array.from(head.slice(start, end)));
   return ascii(4, 8) === "ftyp" || ascii(0, 3) === "MOT";
+}
+
+
+export function validateImageFile(file: VideoFileLike): string[] {
+  const errors: string[] = [];
+  const lower = file.name.toLowerCase();
+  const extOk = (ALLOWED_IMAGE_EXT as readonly string[]).some((ext) => lower.endsWith(ext));
+  const mimeOk = (ALLOWED_IMAGE_MIME as readonly string[]).includes(file.type);
+  if (!extOk || !mimeOk) errors.push("Formato non supportato: carica un'immagine JPG, PNG o WebP.");
+  if (file.size > MAX_IMAGE_BYTES) errors.push(`L'immagine supera i ${Math.round(MAX_IMAGE_BYTES / (1024 * 1024))} MB.`);
+  if (file.size < 100) errors.push("Il file sembra vuoto o danneggiato.");
+  return errors;
+}
+
+export function validateSourceUrl(value: string): string[] {
+  const text = value.trim();
+  if (!text) return ["Incolla un link per continuare."];
+  let url: URL;
+  try { url = new URL(text); } catch { return ["Il link non è valido. Incollalo per intero, con https:// all'inizio."]; }
+  if (!["http:", "https:"].includes(url.protocol)) return ["Il link deve iniziare con http:// o https://."];
+  if (!url.hostname.includes(".")) return ["Il link sembra incompleto."];
+  return [];
+}
+
+export function classifySourceUrl(value: string): "instagram" | "video" | "generic" {
+  const text = value.trim().toLowerCase();
+  if (text.includes("instagram.com/") || text.includes("instagr.am/")) return "instagram";
+  if (/\.(mp4|mov|webm)([?#].*)?$/.test(text) || text.includes("youtube.com/") || text.includes("youtu.be/") || text.includes("drive.google.com")) return "video";
+  return "generic";
+}
+
+/** Frames shown for a still image/text/link source: short Ken Burns style clips. */
+export function imageClipDurationSeconds(level: "light" | "medium" | "strong"): number {
+  return level === "light" ? 5 : level === "medium" ? 7 : 9;
 }

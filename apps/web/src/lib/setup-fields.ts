@@ -31,7 +31,7 @@ export const setupSections: SetupSection[] = [
     title: "Chiavi AI",
     description:
       "Incolla le chiavi qui. Il backend le usa subito: brief, didascalie e hashtag non hanno più bisogno del pannello Render.",
-    testProviders: ["chatgpt", "claude", "gemini", "mistral", "groq", "openrouter", "nvidia"],
+    testProviders: ["chatgpt", "claude", "gemini", "mistral", "groq", "grok", "openrouter", "nvidia"],
     fields: [
       {
         key: "OPENAI_API_KEY",
@@ -109,6 +109,21 @@ export const setupSections: SetupSection[] = [
         optional: true,
       },
       {
+        key: "XAI_API_KEY",
+        label: "Grok (xAI) API key",
+        hint: "console.x.ai → API Keys. Non è Groq: sono due servizi diversi. L'API xAI è a pagamento dopo eventuali crediti iniziali.",
+        secret: true,
+        placeholder: "xai-…",
+        link: { label: "xAI Console", href: "https://console.x.ai/team/default/api-keys" },
+      },
+      {
+        key: "XAI_MODEL",
+        label: "Modello Grok (xAI)",
+        hint: "Facoltativo. Default: grok-4.3.",
+        placeholder: "grok-4.3",
+        optional: true,
+      },
+      {
         key: "OPENROUTER_API_KEY",
         label: "OpenRouter API key",
         hint: "OpenRouter → Keys → Create key. Inizia con sk-or-v1-.",
@@ -139,7 +154,7 @@ export const setupSections: SetupSection[] = [
         optional: true,
       },
     ],
-    note: "Una chiave basta per partire. Con più provider il workflow usa ognuno per il suo ruolo e passa al successivo se uno fallisce. Google AI Studio, OpenRouter, NVIDIA NIM, Groq e Mistral hanno un piano gratuito senza carta.",
+    note: "Una chiave basta per partire. Con più provider il carico si divide: i compiti brevi vanno prima a Groq, Grok, Mistral, OpenRouter e NVIDIA; Gemini resta per ultimo perché a volte è sovraccarico. Se un provider è pieno (429/503), il motore riprova una volta dopo qualche secondo e poi passa al successivo. Google AI Studio, OpenRouter, NVIDIA NIM, Groq e Mistral hanno un piano gratuito senza carta. Grok (xAI) ha chiave propria ed è a pagamento dopo eventuali crediti iniziali: non confonderlo con Groq.",
   },
   {
     id: "instagram",

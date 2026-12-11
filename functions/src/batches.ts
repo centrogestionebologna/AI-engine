@@ -1,10 +1,15 @@
 import { onCall, onRequest, HttpsError } from "firebase-functions/v2/https";
 import { z } from "zod";
 import {
+  ALLOWED_IMAGE_MIME,
   LIMITS,
+  MAX_IMAGE_BYTES,
+  MAX_SOURCE_TEXT_CHARS,
+  MAX_SOURCE_URL_CHARS,
   buildSlots,
   confirmScheduleSchema,
   generateVariantParams,
+  imageClipDurationSeconds,
   validateSlots,
 } from "@app/shared";
 import type { Level } from "@app/shared";
@@ -27,7 +32,7 @@ import {
 import { downloadToFile, objectExists, presignGet, presignPut, uploadFile } from "./lib/storage.js";
 import { isTokenExpired } from "./lib/instagram.js";
 import { enqueueRender } from "./lib/tasks.js";
-import { probeVideo, renderThumbnail, renderVariant, targetFrame, withTempDir } from "./lib/render.js";
+import { probeImage, probeVideo, renderImageVariant, renderThumbnail, renderVariant, targetFrame, withTempDir } from "./lib/render.js";
 
 const createBatchInput = z.object({
   title: z.string().trim().min(2).max(LIMITS.titleMaxChars),
@@ -40,14 +45,17 @@ const createBatchInput = z.object({
       providers: z.array(z.string().max(40)).max(3).optional(),
     })
     .optional(),
+  sourceKind: z.enum(["video", "image", "text", "link"]).optional(),
+  sourceText: z.string().trim().max(MAX_SOURCE_TEXT_CHARS).optional(),
+  sourceUrl: z.string().trim().max(MAX_SOURCE_URL_CHARS).optional(),
   sourceVideo: z.object({
     fileName: z.string().min(1).max(200),
-    duration: z.number().min(LIMITS.minDurationSeconds).max(LIMITS.maxDurationSeconds),
+    duration: z.number().min(0).max(LIMITS.maxDurationSeconds),
     width: z.number().int().min(240).max(8192),
     height: z.number().int().min(240).max(8192),
-    size: z.number().int().min(LIMITS.minVideoBytes).max(LIMITS.maxVideoBytes),
-    mime: z.enum(["video/mp4", "video/quicktime"]),
-  }),
+    size: z.number().int().min(LIMITS.minVideoBytes).max(Math.max(LIMITS.maxVideoBytes, MAX_IMAGE_BYTES)),
+    mime: z.enum(["video/mp4", "video/quicktime", ...ALLOWED_IMAGE_MIME]),
+  }).optional(),
 });
 
 export const createBatch = onCall(
@@ -57,19 +65,41 @@ export const createBatch = onCall(
     await enforceRateLimit(uid, "createBatch", 20, 3600);
     const input = createBatchInput.parse(request.data);
 
+    const kind = input.sourceKind ?? (input.sourceText?.trim() ? "text" : input.sourceUrl?.trim() ? "link" : "video");
     const batchRef = db.collection("batches").doc();
-    const ext = input.sourceVideo.mime === "video/quicktime" ? "mov" : "mp4";
+    const ext =
+      input.sourceVideo?.mime === "video/quicktime" ? "mov"
+      : input.sourceVideo?.mime === "image/png" ? "png"
+      : input.sourceVideo?.mime === "image/webp" ? "webp"
+      : input.sourceVideo?.mime === "image/jpeg" ? "jpg"
+      : "mp4";
     const r2Key = `originals/${uid}/${batchRef.id}/source.${ext}`;
-    const uploadUrl = await presignPut(r2Key, input.sourceVideo.mime, LIMITS.uploadUrlTtlSeconds);
+    const needsUpload = kind === "video" || kind === "image";
+    const uploadUrl = needsUpload && input.sourceVideo
+      ? await presignPut(r2Key, input.sourceVideo.mime, LIMITS.uploadUrlTtlSeconds)
+      : "";
     const timestamp = now();
 
     await batchRef.set({
       ownerUid: uid,
       title: input.title,
-      status: "uploading",
+      status: needsUpload ? "uploading" : "queued",
       level: input.level,
       variantCount: input.variantCount,
-      sourceVideo: { ...input.sourceVideo, r2Key },
+      sourceKind: kind,
+      sourceText: input.sourceText?.trim() ? input.sourceText.trim().slice(0, MAX_SOURCE_TEXT_CHARS) : null,
+      sourceUrl: input.sourceUrl?.trim() ? input.sourceUrl.trim().slice(0, MAX_SOURCE_URL_CHARS) : null,
+      sourceVideo: input.sourceVideo
+        ? { ...input.sourceVideo, r2Key }
+        : {
+            fileName: kind === "link" ? "link" : "testo",
+            duration: imageClipDurationSeconds(input.level),
+            width: 720,
+            height: 1280,
+            size: 1024,
+            mime: "image/png",
+            r2Key,
+          },
       createdAt: timestamp,
       updatedAt: timestamp,
       error: null,
@@ -81,7 +111,7 @@ export const createBatch = onCall(
       aiCaptions: input.ai?.captions ?? null,
       aiProviders: input.ai?.providers ?? [],
     });
-    await audit(uid, "batch_created", `Lotto ${batchRef.id} (${input.variantCount} varianti, livello ${input.level}).`);
+    await audit(uid, "batch_created", `Lotto ${batchRef.id} (${kind}, ${input.variantCount} varianti, livello ${input.level}).`);
 
     return {
       batchId: batchRef.id,
@@ -104,8 +134,9 @@ export const beginGeneration = onCall(
     const { batchId } = z.object({ batchId: z.string().min(1) }).parse(request.data);
     const batch = await assertOwnedBatch(uid, batchId);
 
-    if (!(await objectExists(batch.get("sourceVideo.r2Key")))) {
-      throw new HttpsError("failed-precondition", "Il video non è ancora arrivato. Ricarica il file.");
+    if (String(batch.get("sourceKind") ?? "video") !== "text" && String(batch.get("sourceKind") ?? "video") !== "link"
+        && !(await objectExists(batch.get("sourceVideo.r2Key")))) {
+      throw new HttpsError("failed-precondition", "Il file non è ancora arrivato. Ricarica il file.");
     }
 
     // Claim the batch in a transaction: two tabs cannot start it twice.
@@ -175,6 +206,9 @@ async function generateBatch(batchId: string, uid: string): Promise<void> {
   await batchRef.update({ status: "generating", updatedAt: now() });
 
   const source = batchSnap.get("sourceVideo") as { r2Key: string; mime: string };
+  const sourceKind = String(batchSnap.get("sourceKind") ?? "video") as "video" | "image" | "text" | "link";
+  const sourceText = String(batchSnap.get("sourceText") ?? "").trim();
+  const sourceUrl = String(batchSnap.get("sourceUrl") ?? "").trim();
   const level = batchSnap.get("level") as Level;
   const count = Number(batchSnap.get("variantCount"));
   const seed = String(batchSnap.get("seed") ?? batchId);
@@ -182,15 +216,27 @@ async function generateBatch(batchId: string, uid: string): Promise<void> {
 
   try {
     await withTempDir(async (dir) => {
+      const isImageSource = sourceKind === "image";
+      const isCardSource = sourceKind === "text" || sourceKind === "link";
       const inputPath = `${dir}/source`;
-      await downloadToFile(source.r2Key, inputPath);
-      const probe = await probeVideo(inputPath);
-      if (probe.duration > LIMITS.maxDurationSeconds + 0.5) {
-        throw new Error(`Video troppo lungo: ${probe.duration.toFixed(1)} s (max ${LIMITS.maxDurationSeconds}).`);
+      let probe = { duration: imageClipDurationSeconds(level), width: 720, height: 1280, hasAudio: false };
+      let frame = targetFrame(720, 1280);
+      if (!isCardSource) {
+        await downloadToFile(source.r2Key, inputPath);
+        if (isImageSource) {
+          const img = await probeImage(inputPath);
+          if (!img.width || !img.height) throw new Error("Immagine illeggibile o formato non supportato.");
+          frame = targetFrame(img.width, img.height);
+        } else {
+          const videoProbe = await probeVideo(inputPath);
+          if (videoProbe.duration > LIMITS.maxDurationSeconds + 0.5) {
+            throw new Error(`Video troppo lungo: ${videoProbe.duration.toFixed(1)} s (max ${LIMITS.maxDurationSeconds}).`);
+          }
+          if (!videoProbe.width || !videoProbe.height) throw new Error("Video illeggibile o codec non supportato.");
+          probe = videoProbe;
+          frame = targetFrame(videoProbe.width, videoProbe.height);
+        }
       }
-      if (!probe.width || !probe.height) throw new Error("Video illeggibile o codec non supportato.");
-
-      const frame = targetFrame(probe.width, probe.height);
       const variantsRef = batchRef.collection("variants");
       const jobs = Array.from({ length: count }, (_, index) => index);
       const concurrency = Math.max(1, Number(process.env.RENDER_CONCURRENCY ?? 2));
@@ -229,14 +275,32 @@ async function generateBatch(batchId: string, uid: string): Promise<void> {
 
           try {
             const outputPath = `${dir}/v${index}.mp4`;
-            const size = await renderVariant({
-              inputPath,
-              outputPath,
-              params,
-              target: frame,
-              hasAudio: probe.hasAudio,
-              durationSeconds: probe.duration,
-            });
+            const size = isCardSource
+              ? await renderImageVariant({
+                  inputPath: null,
+                  outputPath,
+                  params,
+                  target: frame,
+                  durationSeconds: probe.duration,
+                  text: (aiCaptions[index] ?? sourceText ?? sourceUrl ?? "").slice(0, 220),
+                })
+              : isImageSource
+                ? await renderImageVariant({
+                    inputPath,
+                    outputPath,
+                    params,
+                    target: frame,
+                    durationSeconds: probe.duration,
+                    text: aiCaptions[index] ?? "",
+                  })
+                : await renderVariant({
+                    inputPath,
+                    outputPath,
+                    params,
+                    target: frame,
+                    hasAudio: probe.hasAudio,
+                    durationSeconds: probe.duration,
+                  });
             await renderThumbnail(outputPath, `${dir}/v${index}.jpg`, Math.min(1.5, probe.duration / 3));
             await uploadFile(variantKey, outputPath, "video/mp4");
             await uploadFile(thumbKey, `${dir}/v${index}.jpg`, "image/jpeg");

@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { sourceKindLabel } from "@app/shared";
 import { ArrowRight, BarChart3, Clock3, Film, Instagram, Plus, Send } from "lucide-react";
 import { useAllPosts, useBatches, useIgAccount } from "../lib/queries";
 import { formatDateTime, formatDuration } from "../lib/utils";
@@ -124,7 +125,7 @@ export function DashboardPage() {
                       <BatchStatusBadge status={batch.status} />
                     </div>
                     <p className="mt-1 text-xs text-muted">
-                      {formatDateTime(batch.createdAt)} · {batch.variantCount} varianti · video {formatDuration(batch.sourceVideo.duration)} ·{" "}
+                      {formatDateTime(batch.createdAt)} · {batch.variantCount} varianti · {sourceKindLabel(batch.sourceKind)} {formatDuration(batch.sourceVideo.duration)} ·{" "}
                       {publishedByBatch.get(batch.id) ?? 0} pubblicate
                     </p>
                   </div>

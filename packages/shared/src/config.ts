@@ -40,6 +40,12 @@ export const LIMITS = {
 export const ALLOWED_VIDEO_MIME = ["video/mp4", "video/quicktime"] as const;
 export const ALLOWED_VIDEO_EXT = [".mp4", ".mov"] as const;
 
+export const ALLOWED_IMAGE_EXT = [".jpg", ".jpeg", ".png", ".webp"] as const;
+export const ALLOWED_IMAGE_MIME = ["image/jpeg", "image/png", "image/webp"] as const;
+export const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+export const MAX_SOURCE_URL_CHARS = 2_000;
+export const MAX_SOURCE_TEXT_CHARS = 8_000;
+
 export const SCHEDULING = {
   /** At most one publish per hour, per account. */
   minGapMinutes: 60,
@@ -55,7 +61,7 @@ export const SCHEDULING = {
 export const METRIC_CHECKPOINTS_HOURS = [1, 6, 24, 72] as const;
 
 export const PRODUCT_RULES = [
-  "Si caricano solo file propri: nessun download da altre piattaforme, nessun incolla-link.",
+  "Si caricano solo file propri: nessun download automatico di contenuti da altre piattaforme. Un link incollato entra solo come materiale testuale per l'AI, senza scaricare i media.",
   "Nessuna pubblicazione senza una conferma esplicita dell'utente.",
   "Un Reel di prova non diventa mai automaticamente un Reel per i follower.",
   "Le varianti si possono scaricare in qualsiasi momento.",

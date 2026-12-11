@@ -23,8 +23,11 @@ import { getDb, getFirebaseAuth, getFns } from "./firebase";
 import { apiBaseUrl } from "./config";
 
 export interface NewBatchInput {
-  file: File;
-  meta: { duration: number; width: number; height: number };
+  file?: File | null;
+  meta?: { duration: number; width: number; height: number };
+  sourceKind?: "video" | "image" | "text" | "link";
+  sourceText?: string;
+  sourceUrl?: string;
   title: string;
   level: Level;
   variantCount: number;
@@ -174,6 +177,9 @@ export interface ApiClient {
     level: Level;
     variantCount: number;
     providers: string[];
+    sourceKind?: "video" | "image" | "text" | "link";
+    sourceText?: string;
+    sourceUrl?: string;
   }): Promise<AiDraftResult>;
   freebuffTasks(input: {
     tasks: string[];
@@ -283,32 +289,42 @@ export const api: ApiClient = {
 
   async createBatch(input, onProgress) {
     requireOnline();
+    const kind = input.sourceKind ?? (input.sourceText?.trim() ? "text" : input.sourceUrl?.trim() ? "link" : input.file ? "video" : "text");
     const created = await callable<{ batchId: string; uploadUrl: string; r2Key: string }>("createBatch", {
       title: input.title,
       level: input.level,
       variantCount: input.variantCount,
+      sourceKind: kind,
+      ...(input.sourceText?.trim() ? { sourceText: input.sourceText.trim() } : {}),
+      ...(input.sourceUrl?.trim() ? { sourceUrl: input.sourceUrl.trim() } : {}),
       ...(input.ai ? { ai: input.ai } : {}),
-      sourceVideo: {
-        fileName: input.file.name,
-        duration: input.meta.duration,
-        width: input.meta.width,
-        height: input.meta.height,
-        size: input.file.size,
-        mime: input.file.type,
-      },
+      ...(input.file && input.meta
+        ? {
+            sourceVideo: {
+              fileName: input.file.name,
+              duration: input.meta.duration,
+              width: input.meta.width,
+              height: input.meta.height,
+              size: input.file.size,
+              mime: input.file.type,
+            },
+          }
+        : {}),
     });
 
-    await new Promise<void>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("PUT", created.uploadUrl, true);
-      xhr.setRequestHeader("Content-Type", input.file.type || "video/mp4");
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
-      };
-      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error("Upload non riuscito.")));
-      xhr.onerror = () => reject(new Error("Upload non riuscito: controlla la connessione."));
-      xhr.send(input.file);
-    });
+    if (input.file && created.uploadUrl) {
+      await new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("PUT", created.uploadUrl, true);
+        xhr.setRequestHeader("Content-Type", input.file!.type || "video/mp4");
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
+        };
+        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error("Upload non riuscito.")));
+        xhr.onerror = () => reject(new Error("Upload non riuscito: controlla la connessione."));
+        xhr.send(input.file);
+      });
+    }
     onProgress(100);
 
     await callable("beginGeneration", { batchId: created.batchId });

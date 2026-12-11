@@ -4,7 +4,7 @@ import { LIMITS } from "@app/shared";
 import { REGION, env } from "./lib/env.js";
 import { enforceRateLimit, requireUid } from "./lib/admin.js";
 
-const AI_PROVIDERS = ["chatgpt", "claude", "gemini", "mistral", "groq", "openrouter", "nvidia"] as const;
+const AI_PROVIDERS = ["chatgpt", "claude", "gemini", "mistral", "groq", "grok", "openrouter", "nvidia"] as const;
 type AiProvider = (typeof AI_PROVIDERS)[number];
 
 const LABELS: Record<AiProvider, string> = {
@@ -13,6 +13,7 @@ const LABELS: Record<AiProvider, string> = {
   gemini: "Google Gemini",
   mistral: "Mistral",
   groq: "Groq",
+  grok: "Grok (xAI)",
   openrouter: "OpenRouter",
   nvidia: "NVIDIA NIM",
 };
@@ -23,6 +24,7 @@ const KEYS: Record<AiProvider, string> = {
   gemini: "GEMINI_API_KEY",
   mistral: "MISTRAL_API_KEY",
   groq: "GROQ_API_KEY",
+  grok: "XAI_API_KEY",
   openrouter: "OPENROUTER_API_KEY",
   nvidia: "NVIDIA_API_KEY",
 };
@@ -41,6 +43,11 @@ const OPENAI_COMPATIBLE: Record<
     url: "https://api.groq.com/openai/v1/chat/completions",
     modelKey: "GROQ_MODEL",
     defaultModel: "openai/gpt-oss-20b",
+  },
+  grok: {
+    url: "https://api.x.ai/v1/chat/completions",
+    modelKey: "XAI_MODEL",
+    defaultModel: "grok-4.3",
   },
   openrouter: {
     url: "https://openrouter.ai/api/v1/chat/completions",
@@ -66,17 +73,22 @@ const aiDraftInput = z.object({
   level: z.enum(["light", "medium", "strong"]),
   variantCount: z.number().int().min(3).max(LIMITS.maxVariantsPerBatch),
   providers: z.array(z.enum(AI_PROVIDERS)).min(1).max(AI_PROVIDERS.length),
+  sourceKind: z.enum(["video", "image", "text", "link"]).optional(),
+  sourceText: z.string().trim().max(8_000).optional(),
+  sourceUrl: z.string().trim().max(2_000).optional(),
 });
 
 class AiError extends Error {
   code: string;
   status?: number;
+  cause?: { code?: string; message?: string };
 
-  constructor(code: string, message: string, status?: number) {
+  constructor(code: string, message: string, status?: number, cause?: { code?: string; message?: string }) {
     super(message);
     this.name = "AiError";
     this.code = code;
     this.status = status;
+    this.cause = cause;
   }
 }
 
@@ -101,9 +113,20 @@ export async function testAiProvider(provider: AiProvider) {
 }
 
 /** Runs one prompt with the first configured provider. Used by the Freebuff tasks. */
+export const FREE_FIRST_ORDER: AiProvider[] = [
+  "groq",
+  "grok",
+  "mistral",
+  "openrouter",
+  "nvidia",
+  "chatgpt",
+  "claude",
+  "gemini",
+];
+
 export async function generateWithAnyProvider(
   prompt: string,
-  preferred: AiProvider[] = [...AI_PROVIDERS],
+  preferred: AiProvider[] = FREE_FIRST_ORDER,
 ): Promise<{ text: string; provider: AiProvider }> {
   const available = AI_PROVIDERS.filter((provider) => Boolean(env(KEYS[provider])));
   if (available.length === 0) {
@@ -147,28 +170,38 @@ export async function draftWithAi(input: z.infer<typeof aiDraftInput>) {
 
   const errors: string[] = [];
   const used = new Set<AiProvider>();
+  const material = [
+    input.sourceText?.trim() ? `Materiale fornito dall'utente:\n${input.sourceText.trim().slice(0, 6_000)}` : "",
+    input.sourceUrl?.trim() ? `Link fornito dall'utente: ${input.sourceUrl.trim()}` : "",
+    input.sourceKind && input.sourceKind !== "video" ? `Tipo di fonte: ${input.sourceKind}.` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
   const base = [
     `Sei un editor di contenuti Instagram e lavori in italiano.`,
     `Titolo del lotto: "${input.title}".`,
     `Livello di variazione: ${LEVEL_LABELS[input.level] ?? input.level}.`,
     `Numero di varianti: ${input.variantCount}.`,
-  ].join(" ");
+    material,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const brief = await firstSuccess(
-    prefer(available, ["chatgpt", "claude", "gemini", "mistral", "groq", "openrouter", "nvidia"]),
+    prefer(available, ["groq", "grok", "mistral", "openrouter", "nvidia", "chatgpt", "claude", "gemini"]),
     () => `${base} Scrivi un brief operativo di massimo due frasi. Spiega il taglio creativo e il pubblico. Rispondi solo con il testo, senza titoli.`,
     errors,
     used,
   );
   const captions = await firstSuccess(
-    prefer(available, ["claude", "chatgpt", "gemini", "mistral", "groq", "openrouter", "nvidia"]),
+    prefer(available, ["claude", "chatgpt", "groq", "grok", "mistral", "openrouter", "nvidia", "gemini"]),
     () =>
       `${base} Scrivi ${input.variantCount} didascalie Instagram distinte, ognuna di massimo 180 caratteri. Metti una riga con soli tre trattini (---) tra una didascalia e l'altra. Non numerarle e non aggiungere altro testo.`,
     errors,
     used,
   );
   const hashtags = await firstSuccess(
-    prefer(available, ["gemini", "chatgpt", "claude", "mistral", "groq", "openrouter", "nvidia"]),
+    prefer(available, ["groq", "grok", "mistral", "openrouter", "nvidia", "gemini", "chatgpt", "claude"]),
     () => `${base} Scrivi 10 hashtag pertinenti in italiano, separati da uno spazio. Rispondi solo con gli hashtag.`,
     errors,
     used,
@@ -215,19 +248,31 @@ async function firstSuccess(
   used: Set<AiProvider>,
 ): Promise<{ text: string; provider: AiProvider } | null> {
   for (const provider of providers) {
-    try {
-      const text = await callProvider(provider, prompt());
-      if (!text.trim()) {
-        errors.push(`${LABELS[provider]} [empty_response]: ha restituito una risposta vuota.`);
-        continue;
+    let lastError: (AiError & { cause?: { code?: string; message?: string } }) | null = null;
+    // One retry after a short pause when the provider is overloaded (429/503).
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const text = await callProvider(provider, prompt());
+        if (!text.trim()) {
+          lastError = new AiError("empty_response", "ha restituito una risposta vuota.");
+          break;
+        }
+        used.add(provider);
+        return { text, provider };
+      } catch (error) {
+        lastError = error as AiError & { cause?: { code?: string; message?: string } };
+        const retryable = lastError.status === 429 || lastError.status === 503;
+        if (retryable && attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 4_000));
+          continue;
+        }
+        break;
       }
-      used.add(provider);
-      return { text, provider };
-    } catch (error) {
-      const caught = error as AiError & { cause?: { code?: string; message?: string } };
-      const cause = caught.cause?.code ?? caught.cause?.message;
+    }
+    if (lastError) {
+      const cause = lastError.cause?.code ?? lastError.cause?.message;
       errors.push(
-        `${LABELS[provider]} [${caught.code ?? "ai_error"}]: ${caught.message}${cause ? ` (${cause})` : ""}`,
+        `${LABELS[provider]} [${lastError.code ?? "ai_error"}]: ${lastError.message}${cause ? ` (${cause})` : ""}`,
       );
     }
   }

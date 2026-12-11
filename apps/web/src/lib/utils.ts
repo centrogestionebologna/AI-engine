@@ -123,3 +123,21 @@ export function toggleTheme(): "dark" | "light" {
 export function currentTheme(): "dark" | "light" {
   return document.documentElement.classList.contains("dark") ? "dark" : "light";
 }
+
+
+export function readImageMeta(file: File): Promise<{ width: number; height: number; duration: number }> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const meta = { width: img.naturalWidth, height: img.naturalHeight, duration: 0 };
+      URL.revokeObjectURL(url);
+      resolve(meta);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Non riesco a leggere l'immagine. Prova con un altro file JPG, PNG o WebP."));
+    };
+    img.src = url;
+  });
+}

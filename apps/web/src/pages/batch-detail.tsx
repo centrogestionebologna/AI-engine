@@ -17,6 +17,7 @@ import {
 import {
   buildSlots,
   LIMITS,
+  sourceKindLabel,
   retentionDeadline,
   slotInputValue,
   suggestCaption,
@@ -217,7 +218,7 @@ export function BatchDetailPage() {
             </div>
             <p className="mt-1 text-sm text-muted">
               Creato {formatDateTime(batch.createdAt)} · {batch.variantCount} varianti · livello {level.label.toLowerCase()} ·
-              video {formatDuration(batch.sourceVideo.duration)} · {batch.sourceVideo.width}×{batch.sourceVideo.height}
+              {sourceKindLabel(batch.sourceKind)} {formatDuration(batch.sourceVideo.duration)} · {batch.sourceVideo.width}×{batch.sourceVideo.height}
             </p>
             <p className="mt-1 text-[11px] text-muted">
               Pulizia automatica dopo {LIMITS.retentionDays} giorni ({formatDateTime(retentionDeadline(batch.createdAt))}).

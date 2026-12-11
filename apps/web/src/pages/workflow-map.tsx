@@ -22,7 +22,7 @@ import {
   Workflow as WorkflowIcon,
   X,
 } from "lucide-react";
-import { FREE_BUFF_TASKS, LIMITS, TRANSFORMATION_LEVELS, validateVideoFile, validateVideoMeta, type Level } from "@app/shared";
+import { FREE_BUFF_TASKS, LIMITS, TRANSFORMATION_LEVELS, imageClipDurationSeconds, validateImageFile, validateSourceUrl, validateVideoFile, validateVideoMeta, type Level, type SourceKind } from "@app/shared";
 import {
   api,
   checkBackend,
@@ -50,7 +50,7 @@ import {
   type Workflow,
   type WorkflowNode,
 } from "../lib/workflow";
-import { cn, readVideoMeta } from "../lib/utils";
+import { cn, readVideoMeta, readImageMeta } from "../lib/utils";
 import { Badge, Button, Card, Field, Input, Progress, Select, Textarea, buttonClasses } from "../components/ui";
 import { Modal } from "../components/ui/modal";
 import { useToast } from "../components/ui/toast";
@@ -76,7 +76,7 @@ interface Readiness {
 const NOTIFICATION_PROVIDERS = new Set(["slack", "discord", "telegram", "make", "n8n", "zapier"]);
 const CUSTOM_ACTION = "__custom__";
 const PUBLISH_PROVIDERS = new Set(["instagram", "buffer", "make", "n8n", "zapier", "facebook-pages", "youtube", "tiktok", "linkedin"]);
-const AI_PROVIDERS = new Set(["chatgpt", "claude", "gemini", "mistral", "groq", "openrouter", "nvidia"]);
+const AI_PROVIDERS = new Set(["chatgpt", "claude", "gemini", "mistral", "groq", "grok", "openrouter", "nvidia"]);
 
 /** Opzioni di azione di un elemento: l'azione di default e le opzioni proprie. */
 function nodeActionOptions(definition: ProviderDefinition): string[] {
@@ -269,6 +269,9 @@ export function WorkflowMapPage() {
   const [synced, setSynced] = useState(!isFirebaseConfigured);
   const [connecting, setConnecting] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [runSourceKind, setRunSourceKind] = useState<SourceKind>("video");
+  const [runText, setRunText] = useState("");
+  const [runUrl, setRunUrl] = useState("");
   const [title, setTitle] = useState("Reel di prova");
   const [level, setLevel] = useState<Level>("medium");
   const [variants, setVariants] = useState(5);
@@ -678,18 +681,35 @@ export function WorkflowMapPage() {
   };
 
   const runWorkflow = async () => {
-    if (!file) {
-      setRunError("Nessun file selezionato: scegli un video MP4 o MOV.");
+    if (runSourceKind === "video" || runSourceKind === "image") {
+      if (!file) {
+        setRunError(runSourceKind === "video" ? "Nessun file selezionato: scegli un video MP4 o MOV." : "Nessun file selezionato: scegli un'immagine JPG, PNG o WebP.");
+        return;
+      }
+    } else if (runSourceKind === "text" && runText.trim().length < 2) {
+      setRunError("Scrivi almeno qualche parola di testo.");
       return;
+    } else if (runSourceKind === "link") {
+      const urlErrors = validateSourceUrl(runUrl);
+      if (urlErrors.length > 0) { setRunError(urlErrors[0]); return; }
     }
     setCreating(true);
     setRunError(null);
     setProgress(0);
     setRunLabel("Preparazione del lotto");
     try {
-      const meta = await readVideoMeta(file);
-      const errors = [...validateVideoFile(file), ...validateVideoMeta(meta)];
-      if (errors.length > 0) throw new Error(errors[0]);
+      let meta: { duration: number; width: number; height: number } | undefined;
+      if (runSourceKind === "video" && file) {
+        meta = await readVideoMeta(file);
+        const errors = [...validateVideoFile(file), ...validateVideoMeta(meta)];
+        if (errors.length > 0) throw new Error(errors[0]);
+      } else if (runSourceKind === "image" && file) {
+        const basic = validateImageFile(file);
+        if (basic.length > 0) throw new Error(basic[0]);
+        const img = await readImageMeta(file);
+        if (img.width < 240 || img.height < 240) throw new Error("L'immagine è troppo piccola (minimo 240 px per lato).");
+        meta = { duration: imageClipDurationSeconds(level), width: img.width, height: img.height };
+      }
       const cleanTitle = title.trim() || "Reel di prova";
       const aiNodes = workflow.nodes.filter(
         (node) => node.connected && node.done && AI_PROVIDERS.has(node.provider),
@@ -702,6 +722,9 @@ export function WorkflowMapPage() {
           level,
           variantCount: variants,
           providers: aiNodes.map((node) => node.provider),
+          sourceKind: runSourceKind,
+          ...(runSourceKind === "text" ? { sourceText: runText.trim() } : {}),
+          ...(runSourceKind === "link" ? { sourceUrl: runUrl.trim() } : {}),
         });
         ai = { brief: draft.brief, captions: draft.captions, providers: draft.providers };
         if (draft.warnings?.length) {
@@ -712,9 +735,13 @@ export function WorkflowMapPage() {
           });
         }
       }
-      setRunLabel("Caricamento del video");
+      setRunLabel(file ? "Caricamento della fonte" : "Preparazione della fonte");
       const batchId = await api.createBatch(
-        { file, meta, title: cleanTitle, level, variantCount: variants, ai },
+        runSourceKind === "video" || runSourceKind === "image"
+          ? { file, meta, sourceKind: runSourceKind, title: cleanTitle, level, variantCount: variants, ai }
+          : runSourceKind === "text"
+            ? { sourceKind: runSourceKind, sourceText: runText.trim(), title: cleanTitle, level, variantCount: variants, ai }
+            : { sourceKind: runSourceKind, sourceUrl: runUrl.trim(), title: cleanTitle, level, variantCount: variants, ai },
         setProgress,
       );
       const notifications = workflow.nodes.filter((node) => node.connected && NOTIFICATION_PROVIDERS.has(node.provider));
@@ -1304,7 +1331,7 @@ export function WorkflowMapPage() {
           if (!open && !creating) setRunOpen(false);
         }}
         title="Esegui il workflow"
-        description="Il backend riceve il video, genera le varianti e le prepara per Instagram."
+        description="Il backend riceve la fonte (video, immagine, testo o link), genera le varianti e le prepara per Instagram."
         wide
         footer={
           <>
@@ -1318,15 +1345,43 @@ export function WorkflowMapPage() {
         }
       >
         <div className="space-y-4">
-          <Field label="Video sorgente" htmlFor="workflow-video" hint={`MP4 o MOV, massimo ${Math.round(LIMITS.maxVideoBytes / (1024 * 1024))} MB e ${LIMITS.maxDurationSeconds} secondi.`}>
-            <input
-              id="workflow-video"
-              type="file"
-              accept="video/mp4,video/quicktime"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              className="block w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-elevated file:px-3 file:py-1.5 file:text-xs file:font-medium"
-            />
+          <Field label="Tipo di fonte" htmlFor="workflow-source-kind" hint="Il workflow gira con video, immagine, testo o link.">
+            <Select id="workflow-source-kind" value={runSourceKind} onChange={(event) => setRunSourceKind(event.target.value as SourceKind)}>
+              <option value="video">Video (MP4 o MOV)</option>
+              <option value="image">Immagine (JPG, PNG, WebP)</option>
+              <option value="text">Testo</option>
+              <option value="link">Link (web, Instagram, YouTube)</option>
+            </Select>
           </Field>
+          {runSourceKind === "video" ? (
+            <Field label="Video sorgente" htmlFor="workflow-video" hint={`MP4 o MOV, massimo ${Math.round(LIMITS.maxVideoBytes / (1024 * 1024))} MB e ${LIMITS.maxDurationSeconds} secondi.`}>
+              <input
+                id="workflow-video"
+                type="file"
+                accept="video/mp4,video/quicktime"
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                className="block w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-elevated file:px-3 file:py-1.5 file:text-xs file:font-medium"
+              />
+            </Field>
+          ) : runSourceKind === "image" ? (
+            <Field label="Immagine sorgente" htmlFor="workflow-image" hint="JPG, PNG o WebP. Il motore crea clip verticali con zoom diversi.">
+              <input
+                id="workflow-image"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                className="block w-full rounded-xl border border-line bg-surface px-3 py-2.5 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-elevated file:px-3 file:py-1.5 file:text-xs file:font-medium"
+              />
+            </Field>
+          ) : runSourceKind === "text" ? (
+            <Field label="Testo di partenza" htmlFor="workflow-source-text" hint="L'AI lo usa per brief e didascalie; il rendering mostra il testo sulla card.">
+              <Textarea id="workflow-source-text" value={runText} onChange={(event) => setRunText(event.target.value)} rows={5} disabled={creating} placeholder="Incolla qui il testo o l'idea da trasformare…" />
+            </Field>
+          ) : (
+            <Field label="Link" htmlFor="workflow-source-url" hint="Link pubblico per intero (pagina web, Instagram, YouTube). Entra come materiale per l'AI.">
+              <Input id="workflow-source-url" type="url" value={runUrl} onChange={(event) => setRunUrl(event.target.value)} disabled={creating} placeholder="https://…" />
+            </Field>
+          )}
           <Field label="Titolo del lotto" htmlFor="workflow-title">
             <Input id="workflow-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={80} />
           </Field>
@@ -1359,7 +1414,7 @@ export function WorkflowMapPage() {
             </div>
           ) : null}
           <p className="text-[11px] text-muted">
-            Il video va nel bucket privato. La pubblicazione resta manuale: dopo la generazione scegli le varianti e
+            Il file va nel bucket privato. La pubblicazione resta manuale: dopo la generazione scegli le varianti e
             confermi gli orari.
           </p>
         </div>
