@@ -74,7 +74,16 @@ interface Readiness {
 }
 
 const NOTIFICATION_PROVIDERS = new Set(["slack", "discord", "telegram", "make", "n8n", "zapier"]);
+const CUSTOM_ACTION = "__custom__";
+const PUBLISH_PROVIDERS = new Set(["instagram", "buffer", "make", "n8n", "zapier", "facebook-pages", "youtube", "tiktok", "linkedin"]);
 const AI_PROVIDERS = new Set(["chatgpt", "claude", "gemini", "mistral", "groq", "openrouter", "nvidia"]);
+
+/** Opzioni di azione di un elemento: l'azione di default, le opzioni proprie e "Personalizza". */
+function nodeActionOptions(definition: ProviderDefinition): string[] {
+  const own = definition.actions ?? [];
+  const all = [definition.action, ...own].filter((value, index, list) => value && list.indexOf(value) === index);
+  return all;
+}
 
 function technicalDetail(error: unknown): string {
   if (error instanceof Error) {
@@ -105,12 +114,10 @@ function statusFor(node: WorkflowNode, readiness: Readiness, authError: string |
   if (node.provider === "instagram") {
     return readiness.instagram
       ? { label: "Collegato", tone: "success", blocking: false, hint: "Account Instagram collegato." }
-      : { label: "Da collegare", tone: "danger", blocking: true, hint: "Collega un account Business o Creator." };
+      : { label: "Facoltativo con Buffer", tone: "warn", blocking: false, hint: "Se pubblichi tramite Buffer (o un'altra app collegata), il collegamento diretto a Instagram non è necessario. Collega Instagram solo se vuoi pubblicare direttamente da qui." };
   }
   if (node.provider === "meta") {
-    return readiness.instagram
-      ? { label: "Funziona ora", tone: "success", blocking: false, hint: "La pagina è raggiungibile tramite l'account collegato." }
-      : { label: "Da collegare", tone: "warn", blocking: false, hint: "Collega prima Instagram; Meta Business Suite gestisce i permessi." };
+    return { label: "Facoltativo", tone: "neutral", blocking: false, hint: "Serve solo per gestire pagina e permessi. Non è richiesto se pubblichi tramite un'app collegata come Buffer." };
   }
   if (node.provider === "cloudflare") {
     return { label: "Online", tone: "success", blocking: false, hint: "La webapp è servita dal Worker." };
@@ -172,15 +179,15 @@ function collectIssues(nodes: WorkflowNode[], readiness: Readiness, authError: s
   const issues: string[] = [];
   if (!nodes.some((node) => node.provider === "video")) issues.push("Manca il nodo Video sorgente.");
   if (!nodes.some((node) => node.provider === "render")) issues.push("Manca il nodo Render FFmpeg.");
-  if (!nodes.some((node) => node.provider === "instagram")) issues.push("Manca il nodo Instagram.");
   const off = nodes.filter((node, index) => index > 0 && !node.connected).length;
   if (off > 0) issues.push(`${off} ${off === 1 ? "collegamento è spento" : "collegamenti sono spenti"}: la catena si interrompe.`);
   if (!readiness.firebase) issues.push("Firebase non è configurato: sessione e database non funzionano.");
   if (readiness.firebase && !readiness.session) issues.push(`Sessione Firebase non avviata. ${authError ?? ""}`.trim());
   if (!readiness.backend)
     issues.push("Backend non impostato: upload, render e pubblicazione non partono. Apri Configurazione e incolla l'URL.");
-  if (nodes.some((node) => node.provider === "instagram") && !readiness.instagram) {
-    issues.push("Instagram non è collegato: i Reel non possono essere pubblicati.");
+  const hasPublisherApp = nodes.some((node) => node.connected !== false && PUBLISH_PROVIDERS.has(node.provider) && node.provider !== "instagram");
+  if (!readiness.instagram && !hasPublisherApp) {
+    issues.push("Nessuna pubblicazione possibile: collega Instagram oppure aggiungi un'app che pubblica (es. Buffer) al workflow.");
   }
   const guides = nodes
     .map((node) => providerById[node.provider])
@@ -377,6 +384,26 @@ export function WorkflowMapPage() {
 
   const toggleDone = (id: string) => {
     commit(workflow.nodes.map((node) => (node.id === id ? { ...node, done: !node.done } : node)));
+  };
+
+  const selectNodeAction = (id: string, value: string) => {
+    commit(
+      workflow.nodes.map((node) => {
+        if (node.id !== id) return node;
+        if (value === CUSTOM_ACTION) {
+          return { ...node, selectedAction: CUSTOM_ACTION, customAction: node.customAction ?? "" };
+        }
+        const next: WorkflowNode = { ...node, selectedAction: value };
+        delete next.customAction;
+        return next;
+      }),
+    );
+  };
+
+  const setNodeCustomAction = (id: string, text: string) => {
+    commit(
+      workflow.nodes.map((node) => (node.id === id ? { ...node, selectedAction: CUSTOM_ACTION, customAction: text } : node)),
+    );
   };
 
   const toggleFreebuffTask = (id: string, taskId: string) => {
@@ -685,7 +712,13 @@ export function WorkflowMapPage() {
               {index + 1} · {categoryLabels[definition.category]}
             </span>
             <span className="mt-0.5 block text-sm font-semibold leading-snug">{definition.name}</span>
-            <span className="block text-xs text-muted">{definition.action}</span>
+            <span className="block text-xs text-muted">
+              {node.selectedAction === CUSTOM_ACTION
+                ? node.customAction?.trim()
+                  ? `Personalizza: ${node.customAction.trim()}`
+                  : "Personalizza…"
+                : node.selectedAction || definition.action}
+            </span>
           </button>
           <div className="relative shrink-0">
             <button
@@ -1193,6 +1226,8 @@ export function WorkflowMapPage() {
             onFreebuffTitle={setFreebuffTitle}
             onFreebuffInput={setFreebuffInput}
             onToggleTask={(taskId) => toggleFreebuffTask(selected.id, taskId)}
+            onSelectAction={(value) => selectNodeAction(selected.id, value)}
+            onCustomAction={(text) => setNodeCustomAction(selected.id, text)}
             onRunFreebuff={() => void runFreebuff(selected.id)}
             onToggleConnected={() => toggleConnected(selected.id)}
             onMove={(direction) => moveNode(selected.id, direction)}
@@ -1291,6 +1326,8 @@ function NodeDetailsContent({
   onFreebuffTitle,
   onFreebuffInput,
   onToggleTask,
+  onSelectAction,
+  onCustomAction,
   onRunFreebuff,
   onToggleConnected,
   onMove,
@@ -1315,6 +1352,8 @@ function NodeDetailsContent({
   onFreebuffTitle: (value: string) => void;
   onFreebuffInput: (value: string) => void;
   onToggleTask: (taskId: string) => void;
+  onSelectAction: (value: string) => void;
+  onCustomAction: (text: string) => void;
   onRunFreebuff: () => void;
   onToggleConnected: () => void;
   onMove: (direction: -1 | 1) => void;
@@ -1336,6 +1375,40 @@ function NodeDetailsContent({
         <span className="text-[11px] text-muted">
           Passo {index + 1} di {total}
         </span>
+      </div>
+
+      <div className="rounded-xl border border-line bg-elevated/30 p-3">
+        <label className="text-xs font-semibold" htmlFor={`action-${node.id}`}>
+          Azione di questo elemento
+        </label>
+        <p className="mt-0.5 text-[11px] text-muted">
+          Scegli cosa deve fare {definition.name} nel workflow. L'ultima opzione è libera.
+        </p>
+        <Select
+          id={`action-${node.id}`}
+          className="mt-2 w-full"
+          value={node.selectedAction ?? definition.action}
+          onChange={(event) => onSelectAction(event.target.value)}
+        >
+          {nodeActionOptions(definition).map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+          <option value={CUSTOM_ACTION}>Personalizza…</option>
+        </Select>
+        {node.selectedAction === CUSTOM_ACTION ? (
+          <div className="mt-2">
+          <Field label="La tua azione" htmlFor={`custom-action-${node.id}`}>
+            <Textarea
+              value={node.customAction ?? ""}
+              onChange={(event) => onCustomAction(event.target.value)}
+              placeholder="Scrivi quello che vuoi che faccia questo elemento…"
+              rows={3}
+            />
+          </Field>
+          </div>
+        ) : null}
       </div>
 
       <p className="text-xs text-muted">{definition.description}</p>

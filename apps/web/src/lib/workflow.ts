@@ -75,11 +75,14 @@ export interface ProviderDefinition {
   name: string;
   category: NodeCategory;
   action: string;
+  /** Opzioni di azione selezionabili per questo elemento (la UI aggiunge sempre "Personalizza"). */
+  actions?: string[];
+
   description: string;
   icon: LucideIcon;
   accent: string;
   optional?: boolean;
-  requires?: Array<"firebase" | "backend" | "instagram">;
+  requires?: Array<"firebase" | "backend">;
   /** native = already in the pipeline; adapter = code exists; guide = only instructions. */
   integration: IntegrationKind;
   /** The backend testIntegration call knows this provider. */
@@ -100,6 +103,10 @@ export interface WorkflowNode {
   parallel?: boolean;
   /** Compiti Freebuff scelti per questo nodo (solo per provider "freebuff"). */
   tasks?: string[];
+  /** Azione scelta dall'utente per questo nodo: una delle options del provider o un testo libero. */
+  selectedAction?: string;
+  /** Testo libero dell'opzione "Personalizza" (solo se l'utente l'ha scelto). */
+  customAction?: string;
 }
 
 export interface Workflow {
@@ -136,6 +143,12 @@ export const providers: ProviderDefinition[] = [
     name: "Video sorgente",
     category: "trigger",
     action: "Carica il file",
+    actions: [
+      'Carica un video MP4/MOV',
+      'Importa da link (YouTube/Drive)',
+      'Riusa un video già caricato',
+      'Crea varianti dal video',
+    ],
     description: "Il punto di partenza: un video MP4 o MOV che scegli tu.",
     icon: Video,
     accent: "bg-brand-soft text-fg",
@@ -161,6 +174,11 @@ export const providers: ProviderDefinition[] = [
     name: "Info dai social",
     category: "trigger",
     action: "Raccoglie dati automaticamente",
+    actions: [
+      'Legge post e metriche',
+      'Estrae commenti e domande',
+      'Aggiorna il playbook dai dati',
+    ],
     description: "Post, metriche e commenti raccolti dai social per alimentare il motore in parallelo al video.",
     icon: Globe,
     accent: "bg-sky-500/10 text-sky-500",
@@ -186,6 +204,12 @@ export const providers: ProviderDefinition[] = [
     name: "ChatGPT",
     category: "ai",
     action: "Analizza e genera idee",
+    actions: [
+      'Analizza il contenuto',
+      'Genera titoli e idee di varianti',
+      'Scrive il brief del lotto',
+      'Revisione testi',
+    ],
     description: "Analisi del contenuto, titoli e idee per le varianti.",
     icon: Sparkles,
     accent: "bg-emerald-500/10 text-emerald-500",
@@ -220,6 +244,11 @@ export const providers: ProviderDefinition[] = [
     name: "Claude",
     category: "ai",
     action: "Scrive e rivede i testi",
+    actions: [
+      'Scrive didascalie',
+      'Rivede tono e linguaggio',
+      'Genera varianti di testo',
+    ],
     description: "Didascalie, varianti di tono e controllo del linguaggio.",
     icon: Bot,
     accent: "bg-orange-500/10 text-orange-500",
@@ -254,6 +283,11 @@ export const providers: ProviderDefinition[] = [
     name: "Gemini",
     category: "ai",
     action: "Hashtag e idee",
+    actions: [
+      'Genera hashtag',
+      'Propone idee di contenuto',
+      'Analizza trend e argomenti',
+    ],
     description: "Genera hashtag e idee testuali per il lotto.",
     icon: BrainCircuit,
     accent: "bg-sky-500/10 text-sky-500",
@@ -288,6 +322,11 @@ export const providers: ProviderDefinition[] = [
     name: "Mistral",
     category: "ai",
     action: "Modello europeo",
+    actions: [
+      'Scrive riassunti',
+      'Bozze rapide di testo',
+      'Classifica contenuti',
+    ],
     description: "Alternativa economica per testi e riassunti.",
     icon: Wind,
     accent: "bg-amber-500/10 text-amber-500",
@@ -322,6 +361,11 @@ export const providers: ProviderDefinition[] = [
     name: "Groq",
     category: "ai",
     action: "Testi molto veloci",
+    actions: [
+      'Bozze velocissime',
+      'Classifica contenuti',
+      'Idee lampo',
+    ],
     description: "Inferenza rapida per bozze e classifiche.",
     icon: Gauge,
     accent: "bg-red-500/10 text-red-500",
@@ -356,6 +400,10 @@ export const providers: ProviderDefinition[] = [
     name: "OpenRouter",
     category: "ai",
     action: "Molti modelli con una chiave",
+    actions: [
+      'Prova modelli gratuiti a rotazione',
+      'Testa più modelli con una chiave',
+    ],
     description: "Una sola chiave per decine di modelli gratuiti, come Llama e Qwen.",
     icon: Globe,
     accent: "bg-violet-500/10 text-violet-400",
@@ -390,6 +438,10 @@ export const providers: ProviderDefinition[] = [
     name: "NVIDIA NIM",
     category: "ai",
     action: "Modelli open-weight",
+    actions: [
+      'Prova modelli open-weight',
+      'Genera testi con modelli aperti',
+    ],
     description: "Oltre 100 modelli open-weight, come DeepSeek, Llama e Qwen.",
     icon: Box,
     accent: "bg-lime-500/10 text-lime-400",
@@ -424,6 +476,10 @@ export const providers: ProviderDefinition[] = [
     name: "ElevenLabs",
     category: "ai",
     action: "Voce sintetica",
+    actions: [
+      'Voce per voice-over',
+      'Doppiaggio Reel parlati',
+    ],
     description: "Trasforma il testo in voce per voice-over e Reel parlati.",
     icon: AudioLines,
     accent: "bg-zinc-500/10 text-zinc-300",
@@ -448,6 +504,10 @@ export const providers: ProviderDefinition[] = [
     name: "HeyGen",
     category: "ai",
     action: "Avatar video",
+    actions: [
+      'Avatar che parla',
+      'Video con presenter AI',
+    ],
     description: "Genera un video con un avatar che parla il testo.",
     icon: UserRound,
     accent: "bg-fuchsia-500/10 text-fuchsia-500",
@@ -472,6 +532,10 @@ export const providers: ProviderDefinition[] = [
     name: "Runway",
     category: "ai",
     action: "Video generativo",
+    actions: [
+      'Genera clip da testo',
+      'Trasforma clip esistenti',
+    ],
     description: "Genera o trasforma clip video da testo o immagine.",
     icon: Clapperboard,
     accent: "bg-indigo-500/10 text-indigo-400",
@@ -496,6 +560,10 @@ export const providers: ProviderDefinition[] = [
     name: "AssemblyAI",
     category: "ai",
     action: "Trascrizione e sottotitoli",
+    actions: [
+      "Trascrive l'audio",
+      'Genera sottotitoli con tempi',
+    ],
     description: "Trascrive l'audio e produce i tempi per i sottotitoli.",
     icon: FileAudio,
     accent: "bg-teal-500/10 text-teal-500",
@@ -520,6 +588,9 @@ export const providers: ProviderDefinition[] = [
     name: "Freebuff",
     category: "ai",
     action: "Compiti AI selezionabili",
+    actions: [
+      'Esegue i compiti scelti',
+    ],
     description: "Scegli i compiti utili al workflow: brief, didascalie, hashtag, calendario, dati e altro.",
     icon: Code2,
     accent: "bg-violet-500/10 text-violet-500",
@@ -547,6 +618,11 @@ export const providers: ProviderDefinition[] = [
     name: "Render FFmpeg",
     category: "service",
     action: "Genera le varianti",
+    actions: [
+      'Crea Reel 9:16',
+      'Genera miniature',
+      'Taglia e adatta le varianti',
+    ],
     description: "Il backend Node con FFmpeg crea i Reel 9:16 e le miniature.",
     icon: Server,
     accent: "bg-cyan-500/10 text-cyan-500",
@@ -579,11 +655,15 @@ export const providers: ProviderDefinition[] = [
     name: "Instagram",
     category: "service",
     action: "Pubblica il Reel di prova",
+    actions: [
+      'Pubblica il Reel',
+      'Programma la pubblicazione',
+      'Risponde ai commenti',
+    ],
     description: "Collega un account Business o Creator e metti in coda i Reel.",
     icon: Instagram,
     accent: "bg-pink-500/10 text-pink-500",
     integration: "native",
-    requires: ["instagram"],
     steps: [
       {
         title: "Usa un account Business o Creator",
@@ -615,6 +695,10 @@ export const providers: ProviderDefinition[] = [
     name: "Meta Business Suite",
     category: "service",
     action: "Gestisci pagina e permessi",
+    actions: [
+      'Gestisce pagina e permessi',
+      'Verifica ruoli e accessi',
+    ],
     description: "Portfolio, pagina Facebook, account Instagram e ruoli.",
     icon: MessageSquare,
     accent: "bg-blue-500/10 text-blue-500",
@@ -647,6 +731,10 @@ export const providers: ProviderDefinition[] = [
     name: "Supabase Storage",
     category: "service",
     action: "Archivia video e varianti",
+    actions: [
+      'Archivia originali e varianti',
+      'Serve i file al backend',
+    ],
     description: "Bucket privato S3-compatibile per originali, varianti e miniature.",
     icon: Database,
     accent: "bg-emerald-500/10 text-emerald-500",
@@ -684,6 +772,11 @@ export const providers: ProviderDefinition[] = [
     name: "Firebase",
     category: "service",
     action: "Sessione e database",
+    actions: [
+      'Sessione utente',
+      'Database lotti e post',
+      'Sincronizza il workflow',
+    ],
     description: "Auth anonima e Firestore per lotti, post e impostazioni.",
     icon: Flame,
     accent: "bg-amber-500/10 text-amber-500",
@@ -720,6 +813,10 @@ export const providers: ProviderDefinition[] = [
     name: "Cloudflare",
     category: "service",
     action: "Pubblica la webapp",
+    actions: [
+      'Pubblica la webapp',
+      'Aggiorna il sito al deploy',
+    ],
     description: "Serve la build statica sul Worker ai-engine, con le rotte dell'app.",
     icon: Cloud,
     accent: "bg-orange-500/10 text-orange-500",
@@ -749,6 +846,10 @@ export const providers: ProviderDefinition[] = [
     name: "Cron tick",
     category: "service",
     action: "Tiene sveglio il backend",
+    actions: [
+      'Tiene sveglio il backend',
+      'Processa la coda dei post programmati',
+    ],
     description: "Una chiamata al minuto a /internal/tick per la coda e i post programmati.",
     icon: Timer,
     accent: "bg-slate-500/10 text-slate-400",
@@ -782,6 +883,11 @@ export const providers: ProviderDefinition[] = [
     name: "Metriche",
     category: "output",
     action: "Legge i risultati",
+    actions: [
+      'Legge visualizzazioni e like',
+      'Confronta le varianti',
+      'Aggiorna il playbook',
+    ],
     description: "Visualizzazioni, like, commenti e salvataggi dei Reel pubblicati.",
     icon: BarChart3,
     accent: "bg-teal-500/10 text-teal-500",
@@ -808,6 +914,10 @@ export const providers: ProviderDefinition[] = [
     name: "Google Drive",
     category: "service",
     action: "Legge e salva file",
+    actions: [
+      'Legge video e materiali',
+      'Salva brief e output',
+    ],
     description: "Cartelle condivise con video, immagini e brief.",
     icon: FolderOpen,
     accent: "bg-blue-500/10 text-blue-400",
@@ -832,6 +942,10 @@ export const providers: ProviderDefinition[] = [
     name: "Dropbox",
     category: "service",
     action: "Cartelle e file",
+    actions: [
+      'Legge materiali dalla cartella',
+      'Salva output in cartella',
+    ],
     description: "Un'altra cartella per brief, video e materiali.",
     icon: Box,
     accent: "bg-blue-600/10 text-blue-500",
@@ -856,6 +970,10 @@ export const providers: ProviderDefinition[] = [
     name: "Notion",
     category: "service",
     action: "Brief e calendario editoriale",
+    actions: [
+      'Legge il brief dal database',
+      'Scrive il piano editoriale',
+    ],
     description: "Legge brief e scrive il piano dei contenuti in un database Notion.",
     icon: NotebookPen,
     accent: "bg-zinc-500/10 text-zinc-300",
@@ -884,6 +1002,10 @@ export const providers: ProviderDefinition[] = [
     name: "Airtable",
     category: "service",
     action: "Database di contenuti",
+    actions: [
+      'Traccia idee e stati',
+      'Aggiorna date di pubblicazione',
+    ],
     description: "Tiene traccia di idee, stati e date di pubblicazione.",
     icon: Table2,
     accent: "bg-yellow-500/10 text-yellow-500",
@@ -908,6 +1030,10 @@ export const providers: ProviderDefinition[] = [
     name: "Google Sheets",
     category: "service",
     action: "Righe e report",
+    actions: [
+      'Legge brief dal foglio',
+      'Scrive risultati e metriche',
+    ],
     description: "Legge brief e scrive risultati in un foglio condiviso.",
     icon: FileSpreadsheet,
     accent: "bg-green-500/10 text-green-500",
@@ -936,6 +1062,10 @@ export const providers: ProviderDefinition[] = [
     name: "Canva",
     category: "service",
     action: "Grafiche e copertine",
+    actions: [
+      'Crea copertine',
+      'Applica template grafici',
+    ],
     description: "Crea copertine e template grafici per i contenuti.",
     icon: Palette,
     accent: "bg-cyan-500/10 text-cyan-400",
@@ -960,6 +1090,10 @@ export const providers: ProviderDefinition[] = [
     name: "Cloudinary",
     category: "service",
     action: "Immagini e trasformazioni",
+    actions: [
+      'Ospita immagini',
+      'Ottimizza copertine e miniature',
+    ],
     description: "Archivia e ridimensiona immagini, copertine e thumbnail.",
     icon: Image,
     accent: "bg-blue-500/10 text-blue-400",
@@ -984,6 +1118,10 @@ export const providers: ProviderDefinition[] = [
     name: "YouTube",
     category: "service",
     action: "Pubblica video",
+    actions: [
+      'Pubblica il video',
+      'Pubblica come Short',
+    ],
     description: "Carica il video finale o i Reel come Shorts.",
     icon: Video,
     accent: "bg-red-500/10 text-red-500",
@@ -1008,6 +1146,10 @@ export const providers: ProviderDefinition[] = [
     name: "TikTok",
     category: "service",
     action: "Pubblica video",
+    actions: [
+      'Pubblica il video',
+      'Programma su TikTok',
+    ],
     description: "Carica lo stesso contenuto su TikTok.",
     icon: Music2,
     accent: "bg-zinc-500/10 text-zinc-200",
@@ -1032,6 +1174,10 @@ export const providers: ProviderDefinition[] = [
     name: "LinkedIn",
     category: "service",
     action: "Pubblica post",
+    actions: [
+      'Pubblica post con video',
+      "Condivide l'aggiornamento",
+    ],
     description: "Porta il contenuto su LinkedIn con testo e video.",
     icon: Briefcase,
     accent: "bg-sky-600/10 text-sky-400",
@@ -1056,6 +1202,10 @@ export const providers: ProviderDefinition[] = [
     name: "Facebook Pages",
     category: "service",
     action: "Pubblica sulla pagina",
+    actions: [
+      'Pubblica video sulla pagina',
+      'Pubblica post sulla pagina',
+    ],
     description: "Pubblica video e post sulla pagina Facebook del brand.",
     icon: MessageSquare,
     accent: "bg-blue-600/10 text-blue-500",
@@ -1080,6 +1230,11 @@ export const providers: ProviderDefinition[] = [
     name: "Buffer",
     category: "service",
     action: "Programma su più social",
+    actions: [
+      'Programma su più social',
+      'Pubblica subito',
+      "Manda in coda a un'ora precisa",
+    ],
     description: "Manda i contenuti a Buffer per la programmazione.",
     icon: CalendarClock,
     accent: "bg-blue-500/10 text-blue-400",
@@ -1113,6 +1268,10 @@ export const providers: ProviderDefinition[] = [
     name: "Slack",
     category: "service",
     action: "Avvisi e approvazioni",
+    actions: [
+      'Avvisa quando un lotto è pronto',
+      'Chiede approvazione',
+    ],
     description: "Invia un messaggio quando un lotto è pronto o va approvato.",
     icon: Hash,
     accent: "bg-purple-500/10 text-purple-400",
@@ -1138,6 +1297,10 @@ export const providers: ProviderDefinition[] = [
     name: "Discord",
     category: "service",
     action: "Avvisi nel canale",
+    actions: [
+      'Avvisa nel canale',
+      'Pubblica anteprima nel canale',
+    ],
     description: "Manda un messaggio quando il workflow parte o finisce.",
     icon: MessageCircle,
     accent: "bg-indigo-500/10 text-indigo-400",
@@ -1163,6 +1326,10 @@ export const providers: ProviderDefinition[] = [
     name: "Telegram",
     category: "service",
     action: "Bot e notifiche",
+    actions: [
+      'Avvisa a fine workflow',
+      'Manda il riepilogo',
+    ],
     description: "Ricevi un messaggio quando il workflow finisce.",
     icon: Send,
     accent: "bg-sky-500/10 text-sky-500",
@@ -1188,6 +1355,10 @@ export const providers: ProviderDefinition[] = [
     name: "WhatsApp Business",
     category: "service",
     action: "Messaggi ai clienti",
+    actions: [
+      'Manda anteprime ai clienti',
+      'Invia aggiornamenti',
+    ],
     description: "Invia aggiornamenti o anteprime ai contatti.",
     icon: MessageCircle,
     accent: "bg-green-500/10 text-green-500",
@@ -1212,6 +1383,10 @@ export const providers: ProviderDefinition[] = [
     name: "Make",
     category: "service",
     action: "Automazione a scenari",
+    actions: [
+      'Invia i dati allo scenario',
+      'Attiva automazioni esterne',
+    ],
     description: "Invia i dati a uno scenario Make con un webhook.",
     icon: WorkflowIcon,
     accent: "bg-purple-500/10 text-purple-400",
@@ -1237,6 +1412,10 @@ export const providers: ProviderDefinition[] = [
     name: "n8n",
     category: "service",
     action: "Automazione self-hosted",
+    actions: [
+      'Invia i dati al workflow n8n',
+      'Attiva automazioni self-hosted',
+    ],
     description: "Collega il workflow al tuo server n8n.",
     icon: GitBranch,
     accent: "bg-red-500/10 text-red-400",
@@ -1262,6 +1441,10 @@ export const providers: ProviderDefinition[] = [
     name: "Zapier",
     category: "service",
     action: "Collega 7.000 app",
+    actions: [
+      'Invia i dati allo Zap',
+      'Attiva altre app via Zapier',
+    ],
     description: "Manda i contenuti a uno Zap con un webhook.",
     icon: Zap,
     accent: "bg-orange-500/10 text-orange-500",
@@ -1287,6 +1470,10 @@ export const providers: ProviderDefinition[] = [
     name: "Vercel",
     category: "service",
     action: "Hosting alternativo",
+    actions: [
+      'Deploy del sito',
+      'Anteprima a ogni push',
+    ],
     description: "Pubblica la webapp o un servizio Node su Vercel.",
     icon: Rocket,
     accent: "bg-zinc-500/10 text-zinc-200",
@@ -1311,6 +1498,10 @@ export const providers: ProviderDefinition[] = [
     name: "Netlify",
     category: "service",
     action: "Hosting alternativo",
+    actions: [
+      'Deploy del sito statico',
+      'Anteprima a ogni push',
+    ],
     description: "Pubblica il sito statico su Netlify.",
     icon: Globe,
     accent: "bg-teal-500/10 text-teal-400",
@@ -1335,6 +1526,10 @@ export const providers: ProviderDefinition[] = [
     name: "Neon Postgres",
     category: "service",
     action: "Database SQL",
+    actions: [
+      'Salva contenuti e statistiche',
+      'Interroga i dati',
+    ],
     description: "Un database Postgres gestito per contenuti e statistiche.",
     icon: Database,
     accent: "bg-emerald-500/10 text-emerald-400",
@@ -1359,6 +1554,10 @@ export const providers: ProviderDefinition[] = [
     name: "Upstash Redis",
     category: "service",
     action: "Coda e cache",
+    actions: [
+      'Coda dei lavori',
+      'Cache e rate limit',
+    ],
     description: "Una coda leggera per lavori e rate limit.",
     icon: HardDrive,
     accent: "bg-red-500/10 text-red-400",
@@ -1383,6 +1582,10 @@ export const providers: ProviderDefinition[] = [
     name: "AWS S3",
     category: "service",
     action: "Archivio file",
+    actions: [
+      'Archivia video e immagini',
+      'Serve i file',
+    ],
     description: "Un bucket S3 per video e immagini.",
     icon: CloudUpload,
     accent: "bg-amber-500/10 text-amber-500",
@@ -1407,6 +1610,10 @@ export const providers: ProviderDefinition[] = [
     name: "Stripe",
     category: "service",
     action: "Pagamenti",
+    actions: [
+      'Crea link di pagamento',
+      'Gestisce abbonamenti',
+    ],
     description: "Vendi un servizio o un abbonamento.",
     icon: CreditCard,
     accent: "bg-violet-500/10 text-violet-400",
@@ -1431,6 +1638,10 @@ export const providers: ProviderDefinition[] = [
     name: "Brevo",
     category: "service",
     action: "Email e newsletter",
+    actions: [
+      'Invia email',
+      'Manda la newsletter',
+    ],
     description: "Invia email transazionali o una newsletter.",
     icon: Mail,
     accent: "bg-green-500/10 text-green-500",
@@ -1455,6 +1666,10 @@ export const providers: ProviderDefinition[] = [
     name: "HubSpot",
     category: "service",
     action: "CRM e contatti",
+    actions: [
+      'Salva contatti nel CRM',
+      'Crea attività e note',
+    ],
     description: "Salva i contatti e le richieste nel CRM.",
     icon: Megaphone,
     accent: "bg-orange-500/10 text-orange-500",
@@ -1479,6 +1694,10 @@ export const providers: ProviderDefinition[] = [
     name: "Shopify",
     category: "service",
     action: "Prodotti e ordini",
+    actions: [
+      'Legge prodotti e ordini',
+      'Collega contenuti al negozio',
+    ],
     description: "Legge prodotti e pubblica contenuti collegati al negozio.",
     icon: ShoppingBag,
     accent: "bg-emerald-500/10 text-emerald-500",
@@ -1503,6 +1722,9 @@ export const providers: ProviderDefinition[] = [
     name: "Google Analytics",
     category: "service",
     action: "Traffico e conversioni",
+    actions: [
+      'Legge traffico e conversioni',
+    ],
     description: "Legge visite e conversioni del sito o dello shop.",
     icon: LineChart,
     accent: "bg-yellow-500/10 text-yellow-500",
@@ -1527,6 +1749,10 @@ export const providers: ProviderDefinition[] = [
     name: "Meta Ads",
     category: "service",
     action: "Campagne e budget",
+    actions: [
+      'Lancia campagne',
+      'Legge i risultati ads',
+    ],
     description: "Legge spesa e risultati delle campagne Facebook e Instagram.",
     icon: Megaphone,
     accent: "bg-blue-600/10 text-blue-500",
@@ -1591,6 +1817,9 @@ function toWorkflowDoc(workflow: Workflow): Record<string, unknown> {
       };
       const tasks = (item.tasks ?? []).filter((task) => typeof task === "string" && task.length > 0);
       if (tasks.length > 0) plain.tasks = tasks;
+      // Stringa vuota definita: con merge sovrascrive un testo personalizzato precedente.
+      plain.selectedAction = typeof item.selectedAction === "string" ? item.selectedAction : "";
+      plain.customAction = typeof item.customAction === "string" ? item.customAction : "";
       return plain;
     }),
   };
@@ -1652,6 +1881,8 @@ function parseWorkflowDoc(data: Record<string, unknown> | undefined): Workflow |
         parallel: item.parallel === true,
       };
       if (tasks.length > 0) parsed.tasks = tasks;
+      if (typeof item.selectedAction === "string" && item.selectedAction.trim()) parsed.selectedAction = item.selectedAction;
+      if (typeof item.customAction === "string" && item.customAction.trim()) parsed.customAction = item.customAction;
       return parsed;
     })
     .filter((node) => Boolean(providerById[node.provider]));
