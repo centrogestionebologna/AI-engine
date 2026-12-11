@@ -20,8 +20,10 @@ const PROVIDERS: ProviderSpec[] = [
   { id: "chatgpt", label: "OpenAI", keys: ["OPENAI_API_KEY"], adapter: true, note: "Genera brief e didascalie; il test fa una generazione minima." },
   { id: "claude", label: "Anthropic", keys: ["ANTHROPIC_API_KEY"], adapter: true, note: "Genera didascalie; il test fa una generazione minima." },
   { id: "gemini", label: "Google Gemini", keys: ["GEMINI_API_KEY"], adapter: true, note: "Genera hashtag; il test fa una generazione minima." },
-  { id: "mistral", label: "Mistral", keys: ["MISTRAL_API_KEY"], adapter: false, note: "Serve un adattatore per /v1/chat/completions." },
-  { id: "groq", label: "Groq", keys: ["GROQ_API_KEY"], adapter: false, note: "Serve un adattatore per /openai/v1/chat/completions." },
+  { id: "mistral", label: "Mistral", keys: ["MISTRAL_API_KEY"], adapter: true, note: "Modello europeo; il test fa una generazione minima." },
+  { id: "groq", label: "Groq", keys: ["GROQ_API_KEY"], adapter: true, note: "Inferenza molto rapida; il test fa una generazione minima." },
+  { id: "openrouter", label: "OpenRouter", keys: ["OPENROUTER_API_KEY"], adapter: true, note: "Molti modelli gratuiti con una sola chiave; il test fa una generazione minima." },
+  { id: "nvidia", label: "NVIDIA NIM", keys: ["NVIDIA_API_KEY"], adapter: true, note: "Modelli open-weight; il test fa una generazione minima." },
   { id: "elevenlabs", label: "ElevenLabs", keys: ["ELEVENLABS_API_KEY"], adapter: false, note: "Serve un adattatore per la sintesi vocale." },
   { id: "heygen", label: "HeyGen", keys: ["HEYGEN_API_KEY"], adapter: false, note: "Serve un adattatore per i video avatar." },
   { id: "runway", label: "Runway", keys: ["RUNWAY_API_SECRET"], adapter: false, note: "Serve un adattatore per la generazione video." },
@@ -87,8 +89,8 @@ export const testIntegration = onCall({ region: REGION, timeoutSeconds: 60 }, as
     };
   }
 
-  if (id === "chatgpt" || id === "claude" || id === "gemini") {
-    return testAiProvider(id);
+  if (["chatgpt", "claude", "gemini", "mistral", "groq", "openrouter", "nvidia"].includes(id)) {
+    return testAiProvider(id as Parameters<typeof testAiProvider>[0]);
   }
 
   if (["slack", "discord", "telegram", "make", "n8n", "zapier"].includes(id)) {

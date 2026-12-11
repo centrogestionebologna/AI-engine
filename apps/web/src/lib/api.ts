@@ -43,6 +43,20 @@ export interface AiDraftResult {
   warnings: string[];
 }
 
+export interface FreebuffTaskResult {
+  id: string;
+  label: string;
+  ok: boolean;
+  provider?: string;
+  output?: string;
+  error?: string;
+}
+
+export interface FreebuffTasksResult {
+  results: FreebuffTaskResult[];
+  checkedAt: string;
+}
+
 export interface PreviewUrls {
   [variantId: string]: { videoUrl: string | null; thumbUrl: string | null };
 }
@@ -129,6 +143,11 @@ export interface ApiClient {
     variantCount: number;
     providers: string[];
   }): Promise<AiDraftResult>;
+  freebuffTasks(input: {
+    tasks: string[];
+    title?: string;
+    input?: string;
+  }): Promise<FreebuffTasksResult>;
   getSetupStatus(): Promise<SetupStatus>;
   saveSetupSecrets(values: Record<string, string>): Promise<SetupSaveResult>;
 }
@@ -373,6 +392,10 @@ export const api: ApiClient = {
 
   async aiDraft(input) {
     return callable<AiDraftResult>("aiDraft", input);
+  },
+
+  async freebuffTasks(input) {
+    return callable<FreebuffTasksResult>("freebuffTasks", input);
   },
 
   async getSetupStatus() {

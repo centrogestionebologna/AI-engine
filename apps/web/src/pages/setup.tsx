@@ -144,6 +144,10 @@ export function SetupPage() {
     if (configured("OPENAI_API_KEY")) activeAi.add("chatgpt");
     if (configured("ANTHROPIC_API_KEY")) activeAi.add("claude");
     if (configured("GEMINI_API_KEY")) activeAi.add("gemini");
+    if (configured("MISTRAL_API_KEY")) activeAi.add("mistral");
+    if (configured("GROQ_API_KEY")) activeAi.add("groq");
+    if (configured("OPENROUTER_API_KEY")) activeAi.add("openrouter");
+    if (configured("NVIDIA_API_KEY")) activeAi.add("nvidia");
     const next = createDefaultWorkflow();
     next.nodes = next.nodes.map((node) => ({ ...node, connected: true, done: activeAi.has(node.provider) }));
     void saveWorkflow(next);

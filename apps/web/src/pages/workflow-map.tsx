@@ -22,8 +22,15 @@ import {
   Workflow as WorkflowIcon,
   X,
 } from "lucide-react";
-import { LIMITS, TRANSFORMATION_LEVELS, validateVideoFile, validateVideoMeta, type Level } from "@app/shared";
-import { api, checkBackend, type BackendHealth, type IntegrationStatus, type IntegrationTestResult } from "../lib/api";
+import { FREE_BUFF_TASKS, LIMITS, TRANSFORMATION_LEVELS, validateVideoFile, validateVideoMeta, type Level } from "@app/shared";
+import {
+  api,
+  checkBackend,
+  type BackendHealth,
+  type FreebuffTasksResult,
+  type IntegrationStatus,
+  type IntegrationTestResult,
+} from "../lib/api";
 import { isFirebaseConfigured, useApiBaseUrl } from "../lib/config";
 import { useAuth } from "../lib/auth";
 import { useIgAccount } from "../lib/queries";
@@ -45,7 +52,7 @@ import {
   type WorkflowNode,
 } from "../lib/workflow";
 import { cn, readVideoMeta } from "../lib/utils";
-import { Badge, Button, Card, Field, Input, Progress, Select, buttonClasses } from "../components/ui";
+import { Badge, Button, Card, Field, Input, Progress, Select, Textarea, buttonClasses } from "../components/ui";
 import { Modal } from "../components/ui/modal";
 import { useToast } from "../components/ui/toast";
 
@@ -66,7 +73,7 @@ interface Readiness {
 }
 
 const NOTIFICATION_PROVIDERS = new Set(["slack", "discord", "telegram", "make", "n8n", "zapier"]);
-const AI_PROVIDERS = new Set(["chatgpt", "claude", "gemini"]);
+const AI_PROVIDERS = new Set(["chatgpt", "claude", "gemini", "mistral", "groq", "openrouter", "nvidia"]);
 
 function technicalDetail(error: unknown): string {
   if (error instanceof Error) {
@@ -109,6 +116,20 @@ function statusFor(node: WorkflowNode, readiness: Readiness, authError: string |
   }
   if (node.provider === "metrics") {
     return { label: "Dopo il primo post", tone: "neutral", blocking: false, hint: "I numeri arrivano dopo la pubblicazione." };
+  }
+  if (node.provider === "freebuff") {
+    if (!readiness.backend) {
+      return {
+        label: "Backend mancante",
+        tone: "warn",
+        blocking: false,
+        hint: "Freebuff chiama il backend. Apri Configurazione e inserisci l'URL.",
+      };
+    }
+    const count = node.tasks?.length ?? 0;
+    return count > 0
+      ? { label: `${count} ${count === 1 ? "compito scelto" : "compiti scelti"}`, tone: "brand", blocking: false, hint: "Apri il nodo e premi Esegui compiti per ottenere i risultati." }
+      : { label: "Scegli i compiti", tone: "warn", blocking: false, hint: "Apri il nodo e seleziona i compiti da eseguire." };
   }
   if (node.provider === "supabase" || node.provider === "cron") {
     return node.done
@@ -232,6 +253,11 @@ export function WorkflowMapPage() {
   const [integrationError, setIntegrationError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ provider: string; result: IntegrationTestResult } | null>(null);
+  const [freebuffTitle, setFreebuffTitle] = useState("");
+  const [freebuffInput, setFreebuffInput] = useState("");
+  const [freebuffRunning, setFreebuffRunning] = useState(false);
+  const [freebuffResult, setFreebuffResult] = useState<FreebuffTasksResult | null>(null);
+  const [freebuffError, setFreebuffError] = useState<string | null>(null);
 
   const readiness: Readiness = {
     firebase: isFirebaseConfigured,
@@ -283,6 +309,8 @@ export function WorkflowMapPage() {
   const openNode = (id: string) => {
     setSelectedId(id);
     setTestResult(null);
+    setFreebuffResult(null);
+    setFreebuffError(null);
     setDetailsOpen(true);
     setMenuFor(null);
   };
@@ -297,6 +325,8 @@ export function WorkflowMapPage() {
     setAddIndex(null);
     setSearch("");
     setTestResult(null);
+    setFreebuffResult(null);
+    setFreebuffError(null);
     setDetailsOpen(true);
   };
 
@@ -317,6 +347,45 @@ export function WorkflowMapPage() {
 
   const toggleDone = (id: string) => {
     commit(workflow.nodes.map((node) => (node.id === id ? { ...node, done: !node.done } : node)));
+  };
+
+  const toggleFreebuffTask = (id: string, taskId: string) => {
+    commit(
+      workflow.nodes.map((node) => {
+        if (node.id !== id) return node;
+        const current = new Set(node.tasks ?? []);
+        if (current.has(taskId)) current.delete(taskId);
+        else current.add(taskId);
+        return { ...node, tasks: Array.from(current) };
+      }),
+    );
+  };
+
+  const runFreebuff = async (id: string) => {
+    const tasks = workflow.nodes.find((node) => node.id === id)?.tasks ?? [];
+    if (tasks.length === 0) {
+      setFreebuffError("Scegli almeno un compito prima di eseguire.");
+      return;
+    }
+    if (!readiness.backend) {
+      setFreebuffError("Manca l'URL del backend. Apri Configurazione e inseriscilo.");
+      return;
+    }
+    setFreebuffRunning(true);
+    setFreebuffError(null);
+    setFreebuffResult(null);
+    try {
+      const result = await api.freebuffTasks({
+        tasks,
+        title: freebuffTitle.trim() || undefined,
+        input: freebuffInput.trim() || undefined,
+      });
+      setFreebuffResult(result);
+    } catch (caught) {
+      setFreebuffError(technicalDetail(caught));
+    } finally {
+      setFreebuffRunning(false);
+    }
   };
 
   const toggleParallel = (id: string) => {
@@ -406,6 +475,29 @@ export function WorkflowMapPage() {
             status: health.status ?? undefined,
             message: `${health.message} URL: ${health.url || "non impostato"}${health.body ? ` Corpo: ${health.body.slice(0, 300)}` : ""}`,
           },
+        });
+        return;
+      }
+
+      if (definition.id === "freebuff") {
+        if (!readiness.backend) {
+          setTestResult({
+            provider: definition.id,
+            result: {
+              ok: false,
+              code: "missing_api_base",
+              message: "Manca l'URL del backend. Apri Configurazione e incollalo: Freebuff passa dal backend.",
+            },
+          });
+          return;
+        }
+        const check = await api.freebuffTasks({ tasks: ["brief"], title: "Test di collegamento" });
+        const first = check.results[0];
+        setTestResult({
+          provider: definition.id,
+          result: first?.ok
+            ? { ok: true, code: "ok", message: `${first.provider ?? "AI"}: ${(first.output ?? "").slice(0, 300)}` }
+            : { ok: false, code: "ai_error", message: first?.error ?? "Nessuna risposta dal provider AI." },
         });
         return;
       }
@@ -1040,6 +1132,15 @@ export function WorkflowMapPage() {
             onVerify={() => void verifyNode()}
             onConnectInstagram={() => void connectInstagram()}
             onToggleDone={() => toggleDone(selected.id)}
+            freebuffTitle={freebuffTitle}
+            freebuffInput={freebuffInput}
+            freebuffRunning={freebuffRunning}
+            freebuffResult={freebuffResult}
+            freebuffError={freebuffError}
+            onFreebuffTitle={setFreebuffTitle}
+            onFreebuffInput={setFreebuffInput}
+            onToggleTask={(taskId) => toggleFreebuffTask(selected.id, taskId)}
+            onRunFreebuff={() => void runFreebuff(selected.id)}
             onToggleConnected={() => toggleConnected(selected.id)}
             onMove={(direction) => moveNode(selected.id, direction)}
             onRemove={() => removeNode(selected.id)}
@@ -1129,6 +1230,15 @@ function NodeDetailsContent({
   onVerify,
   onConnectInstagram,
   onToggleDone,
+  freebuffTitle,
+  freebuffInput,
+  freebuffRunning,
+  freebuffResult,
+  freebuffError,
+  onFreebuffTitle,
+  onFreebuffInput,
+  onToggleTask,
+  onRunFreebuff,
   onToggleConnected,
   onMove,
   onRemove,
@@ -1144,6 +1254,15 @@ function NodeDetailsContent({
   onVerify: () => void;
   onConnectInstagram: () => void;
   onToggleDone: () => void;
+  freebuffTitle: string;
+  freebuffInput: string;
+  freebuffRunning: boolean;
+  freebuffResult: FreebuffTasksResult | null;
+  freebuffError: string | null;
+  onFreebuffTitle: (value: string) => void;
+  onFreebuffInput: (value: string) => void;
+  onToggleTask: (taskId: string) => void;
+  onRunFreebuff: () => void;
   onToggleConnected: () => void;
   onMove: (direction: -1 | 1) => void;
   onRemove: () => void;
@@ -1176,11 +1295,13 @@ function NodeDetailsContent({
             : definition.integration === "adapter"
               ? !apiBaseUrl
                 ? "L'adattatore esiste nel codice, ma il backend non è configurato. Apri Configurazione e incolla l'URL del backend Render."
-                : isAiProvider
-                  ? node.done
-                    ? "Sì. Durante Esegui questo provider genera brief, didascalie e hashtag, e li salva nel lotto."
-                    : "Solo test. Il nodo non viene usato in Esegui. Premi Attiva in Esegui per generare davvero brief e didascalie."
-                  : "Sì, il backend ha un adattatore per il test. Servono la chiave e la verifica."
+                : definition.id === "freebuff"
+                  ? "Sì. Scegli i compiti nel pannello qui sotto e premi Esegui compiti: il backend usa il primo provider AI disponibile."
+                  : isAiProvider
+                    ? node.done
+                      ? "Sì. Durante Esegui questo provider genera brief, didascalie e hashtag, e li salva nel lotto."
+                      : "Solo test. Il nodo non viene usato in Esegui. Premi Attiva in Esegui per generare davvero brief e didascalie."
+                    : "Sì, il backend ha un adattatore per il test. Servono la chiave e la verifica."
               : "Non ancora. Questo servizio è solo un connettore descritto: per eseguirlo nel workflow serve scrivere un adattatore nel backend."}
         </p>
         {definition.env?.length ? (
@@ -1234,6 +1355,101 @@ function NodeDetailsContent({
         </div>
       ) : null}
 
+      {definition.id === "freebuff" ? (
+        <div className="space-y-3 rounded-xl border border-violet-500/40 bg-violet-500/5 p-3">
+          <div>
+            <p className="text-xs font-semibold">Compiti Freebuff</p>
+            <p className="mt-1 text-[11px] text-muted">
+              Scegli i compiti. Freebuff usa i provider AI già configurati e risponde con il primo disponibile.
+            </p>
+          </div>
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            {FREE_BUFF_TASKS.map((task) => {
+              const checked = node.tasks?.includes(task.id) ?? false;
+              return (
+                <label
+                  key={task.id}
+                  className={cn(
+                    "flex cursor-pointer gap-2 rounded-lg border p-2 text-[11px]",
+                    checked ? "border-violet-500/60 bg-surface" : "border-line bg-elevated/20",
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={checked}
+                    onChange={() => onToggleTask(task.id)}
+                    disabled={freebuffRunning}
+                  />
+                  <span>
+                    <span className="block font-medium text-fg">{task.label}</span>
+                    <span className="block text-muted">{task.description}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <Field label="Titolo o tema" htmlFor="freebuff-title">
+            <Input
+              id="freebuff-title"
+              value={freebuffTitle}
+              onChange={(event) => onFreebuffTitle(event.target.value)}
+              placeholder="Esempio: tre errori nella cura del sonno"
+              maxLength={120}
+              disabled={freebuffRunning}
+            />
+          </Field>
+          <Field label="Materiale di partenza (facoltativo)" htmlFor="freebuff-input">
+            <Textarea
+              id="freebuff-input"
+              value={freebuffInput}
+              onChange={(event) => onFreebuffInput(event.target.value)}
+              rows={4}
+              placeholder="Incolla trascrizione, testo, CSV, JSON o numeri. Vale per tutti i compiti scelti."
+              disabled={freebuffRunning}
+            />
+          </Field>
+          <Button
+            variant="primary"
+            size="sm"
+            loading={freebuffRunning}
+            onClick={onRunFreebuff}
+            disabled={!node.tasks?.length}
+          >
+            <Play className="h-3.5 w-3.5" /> Esegui compiti{node.tasks?.length ? ` (${node.tasks.length})` : ""}
+          </Button>
+          {freebuffError ? (
+            <pre className="whitespace-pre-wrap break-words font-mono text-[10px] text-danger">{freebuffError}</pre>
+          ) : null}
+          {freebuffResult ? (
+            <div className="space-y-2">
+              {freebuffResult.results.map((result) => (
+                <div
+                  key={result.id}
+                  className={cn(
+                    "rounded-lg border p-2.5",
+                    result.ok ? "border-line bg-surface" : "border-danger/40 bg-danger/10",
+                  )}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-[11px] font-semibold">{result.label}</p>
+                    {result.provider ? <Badge tone="brand">{result.provider}</Badge> : null}
+                  </div>
+                  <pre
+                    className={cn(
+                      "mt-1 whitespace-pre-wrap break-words text-[11px]",
+                      result.ok ? "text-fg" : "font-mono text-danger",
+                    )}
+                  >
+                    {result.ok ? result.output : result.error}
+                  </pre>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="space-y-2">
         <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Istruzioni guidate</p>
         <ol className="space-y-2">
@@ -1282,7 +1498,7 @@ function NodeDetailsContent({
         </div>
       ) : null}
 
-      {!automatic && definition.integration !== "guide" && !isAiProvider ? (
+      {!automatic && definition.integration !== "guide" && !isAiProvider && definition.id !== "freebuff" ? (
         <Button variant={node.done ? "soft" : "outline"} className="w-full" onClick={onToggleDone}>
           <Check className="h-4 w-4" /> {node.done ? "Segnato come configurato" : "Segna come configurato"}
         </Button>

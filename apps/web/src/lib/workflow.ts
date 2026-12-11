@@ -91,6 +91,8 @@ export interface WorkflowNode {
   done: boolean;
   /** Se vero, il nodo viene mostrato in parallelo al nodo precedente (stessa riga). */
   parallel?: boolean;
+  /** Compiti Freebuff scelti per questo nodo (solo per provider "freebuff"). */
+  tasks?: string[];
 }
 
 export interface Workflow {
@@ -283,18 +285,28 @@ export const providers: ProviderDefinition[] = [
     icon: Wind,
     accent: "bg-amber-500/10 text-amber-500",
     optional: true,
-    integration: "guide",
-    env: ["MISTRAL_API_KEY"],
+    integration: "adapter",
+    testable: true,
+    env: ["MISTRAL_API_KEY", "MISTRAL_MODEL"],
     steps: [
       {
         title: "Crea la chiave API",
-        body: "Accedi a Mistral Console e crea una API key.",
+        body: "Accedi a Mistral Console e crea una API key. Il piano gratuito non chiede la carta.",
         link: { label: "Mistral Console", href: "https://console.mistral.ai/api-keys" },
       },
       {
-        title: "Serve un adattatore",
-        body: "Aggiungi MISTRAL_API_KEY su Render e collega il nodo a una funzione che chiami /v1/chat/completions.",
+        title: "Incolla la chiave nell'app",
+        body: "Apri Configurazione → Chiavi AI e incolla il valore in MISTRAL_API_KEY.",
         env: ["MISTRAL_API_KEY"],
+      },
+      {
+        title: "Scegli il modello",
+        body: "Imposta MISTRAL_MODEL, per esempio mistral-small-latest.",
+        env: ["MISTRAL_MODEL"],
+      },
+      {
+        title: "Verifica e attiva",
+        body: "Verifica fa una generazione minima con Mistral e mostra lo stato HTTP e l'errore esatto.",
       },
     ],
   },
@@ -307,18 +319,96 @@ export const providers: ProviderDefinition[] = [
     icon: Gauge,
     accent: "bg-red-500/10 text-red-500",
     optional: true,
-    integration: "guide",
-    env: ["GROQ_API_KEY"],
+    integration: "adapter",
+    testable: true,
+    env: ["GROQ_API_KEY", "GROQ_MODEL"],
     steps: [
       {
         title: "Crea la chiave API",
-        body: "Accedi a Groq Console e crea una API key.",
+        body: "Accedi a Groq Console e crea una API key. Il piano gratuito non chiede la carta.",
         link: { label: "Groq Console", href: "https://console.groq.com/keys" },
       },
       {
-        title: "Serve un adattatore",
-        body: "Aggiungi GROQ_API_KEY su Render e collega il nodo a /openai/v1/chat/completions.",
+        title: "Incolla la chiave nell'app",
+        body: "Apri Configurazione → Chiavi AI e incolla il valore in GROQ_API_KEY.",
         env: ["GROQ_API_KEY"],
+      },
+      {
+        title: "Scegli il modello",
+        body: "Imposta GROQ_MODEL, per esempio openai/gpt-oss-20b.",
+        env: ["GROQ_MODEL"],
+      },
+      {
+        title: "Verifica e attiva",
+        body: "Verifica fa una generazione minima con Groq e mostra lo stato HTTP e l'errore esatto.",
+      },
+    ],
+  },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    category: "ai",
+    action: "Molti modelli con una chiave",
+    description: "Una sola chiave per decine di modelli gratuiti, come Llama e Qwen.",
+    icon: Globe,
+    accent: "bg-violet-500/10 text-violet-400",
+    optional: true,
+    integration: "adapter",
+    testable: true,
+    env: ["OPENROUTER_API_KEY", "OPENROUTER_MODEL"],
+    steps: [
+      {
+        title: "Crea la chiave API",
+        body: "Accedi a OpenRouter, sezione Keys, e crea una chiave. Il piano gratuito non chiede la carta.",
+        link: { label: "OpenRouter Keys", href: "https://openrouter.ai/keys" },
+      },
+      {
+        title: "Incolla la chiave nell'app",
+        body: "Apri Configurazione → Chiavi AI e incolla il valore in OPENROUTER_API_KEY.",
+        env: ["OPENROUTER_API_KEY"],
+      },
+      {
+        title: "Scegli un modello :free",
+        body: "Imposta OPENROUTER_MODEL, per esempio meta-llama/llama-3.3-70b-instruct:free. Controlla il limite di richieste al giorno.",
+        env: ["OPENROUTER_MODEL"],
+      },
+      {
+        title: "Verifica e attiva",
+        body: "Verifica fa una generazione minima con OpenRouter e mostra lo stato HTTP e l'errore esatto.",
+      },
+    ],
+  },
+  {
+    id: "nvidia",
+    name: "NVIDIA NIM",
+    category: "ai",
+    action: "Modelli open-weight",
+    description: "Oltre 100 modelli open-weight, come DeepSeek, Llama e Qwen.",
+    icon: Box,
+    accent: "bg-lime-500/10 text-lime-400",
+    optional: true,
+    integration: "adapter",
+    testable: true,
+    env: ["NVIDIA_API_KEY", "NVIDIA_MODEL"],
+    steps: [
+      {
+        title: "Crea la chiave API",
+        body: "Accedi a build.nvidia.com, sezione Settings → API Keys, e crea una chiave. Il piano gratuito non chiede la carta.",
+        link: { label: "NVIDIA API Keys", href: "https://build.nvidia.com/settings/api-keys" },
+      },
+      {
+        title: "Incolla la chiave nell'app",
+        body: "Apri Configurazione → Chiavi AI e incolla il valore in NVIDIA_API_KEY.",
+        env: ["NVIDIA_API_KEY"],
+      },
+      {
+        title: "Scegli il modello",
+        body: "Imposta NVIDIA_MODEL, per esempio meta/llama-3.3-70b-instruct. I modelli gratuiti hanno il segno Free Endpoint su build.nvidia.com.",
+        env: ["NVIDIA_MODEL"],
+      },
+      {
+        title: "Verifica e attiva",
+        body: "Verifica fa una generazione minima con NVIDIA NIM e mostra lo stato HTTP e l'errore esatto.",
       },
     ],
   },
@@ -422,30 +512,26 @@ export const providers: ProviderDefinition[] = [
     id: "freebuff",
     name: "Freebuff",
     category: "ai",
-    action: "Modifica il motore",
-    description: "Qui chiedi nuove funzioni, adattatori e correzioni al codice.",
+    action: "Compiti AI selezionabili",
+    description: "Scegli i compiti utili al workflow: brief, didascalie, hashtag, calendario, dati e altro.",
     icon: Code2,
     accent: "bg-violet-500/10 text-violet-500",
     optional: true,
-    integration: "guide",
+    integration: "adapter",
+    env: [],
     steps: [
       {
-        title: "Chiedi la modifica",
-        body: "Scrivi nella chat di Freebuff cosa vuoi cambiare. Indica il file o il comportamento.",
-        link: { label: "Repository su GitHub", href: "https://github.com/centrogestionebologna/AI-engine" },
+        title: "Scegli i compiti",
+        body: "Apri il nodo Freebuff e seleziona uno o più compiti. Ogni compito ha un testo di partenza facoltativo.",
       },
       {
-        title: "Salva le chiavi nei segreti",
-        body: "Settings → Project settings → Secrets. Le chiavi non vanno incollate nella chat.",
+        title: "Aggiungi una chiave AI",
+        body: "Freebuff usa i provider AI configurati. Apri Configurazione → Chiavi AI e inserisci almeno una chiave (Gemini gratuita, OpenRouter, Groq, Mistral o NVIDIA NIM).",
+        link: { label: "Apri Configurazione", href: "/app/configurazione" },
       },
       {
-        title: "Commit e push",
-        body: "Chiedi di committare e pushare su main. Cloudflare ricostruisce la webapp.",
-      },
-      {
-        title: "Verifica la build",
-        body: "Apri il pannello Cloudflare e controlla che l'ultima build sia verde.",
-        link: { label: "Cloudflare", href: "https://dash.cloudflare.com" },
+        title: "Esegui i compiti",
+        body: "Premi Esegui compiti nel nodo. Il backend risponde con il primo provider disponibile e mostra il risultato, pronto da copiare.",
       },
     ],
   },
@@ -1486,6 +1572,9 @@ export function loadWorkflow(): Workflow {
         connected: item.connected !== false,
         done: item.done === true,
         parallel: item.parallel === true,
+        tasks: Array.isArray(item.tasks)
+          ? item.tasks.filter((task): task is string => typeof task === "string")
+          : undefined,
       }));
     if (nodes.length === 0) return createDefaultWorkflow();
     return {
@@ -1536,6 +1625,9 @@ function parseWorkflowDoc(data: Record<string, unknown> | undefined): Workflow |
       connected: item.connected !== false,
       done: item.done === true,
       parallel: item.parallel === true,
+      tasks: Array.isArray(item.tasks)
+        ? item.tasks.filter((task): task is string => typeof task === "string")
+        : undefined,
     }))
     .filter((node) => Boolean(providerById[node.provider]));
   if (nodes.length === 0) return null;

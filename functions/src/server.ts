@@ -35,6 +35,7 @@ import {
 import { adminPageProfileStats, savePageProfile } from "./studio.js";
 import { integrationStatus, notifyIntegration, testIntegration } from "./integrations.js";
 import { aiDraft } from "./ai.js";
+import { freebuffTasks } from "./freebuff.js";
 import { hydrateSecrets, saveSetupSecrets, setupStatus } from "./setup.js";
 import { now } from "./lib/admin.js";
 import { env } from "./lib/env.js";
@@ -69,6 +70,7 @@ const callables: Record<string, Runnable> = {
   testIntegration,
   notifyIntegration,
   aiDraft,
+  freebuffTasks,
   setupStatus,
   saveSetupSecrets,
 } as unknown as Record<string, Runnable>;
