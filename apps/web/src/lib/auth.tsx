@@ -1,10 +1,14 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
   getRedirectResult,
   onAuthStateChanged,
+  setPersistence,
+  signInWithPopup,
   signInWithRedirect,
   signOut as firebaseSignOut,
+  type Auth,
   type User,
 } from "firebase/auth";
 import { getFirebaseAuth } from "./firebase";
@@ -31,7 +35,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 const googleProvider = new GoogleAuthProvider();
 
 function toAuthUser(user: User): AuthUser {
-  const isGoogle = user.providerData.some((provider) => provider.providerId === "google.com");
+  const hasGoogleProvider = user.providerData.some((provider) => provider.providerId === "google.com");
+  // Solo Google è ammesso: un utente non anonimo con email è un utente Google,
+  // anche quando il profilo cache non elenca ancora i provider.
+  const isGoogle = hasGoogleProvider || (!user.isAnonymous && Boolean(user.email));
   return {
     uid: user.uid,
     email: user.email ?? "",
@@ -39,6 +46,27 @@ function toAuthUser(user: User): AuthUser {
     isGoogle,
   };
 }
+
+function errorText(caught: unknown): { code: string; message: string } {
+  const code = (caught as { code?: string }).code ?? "auth/error";
+  const rawMessage = caught instanceof Error ? caught.message : String(caught);
+  const blocked =
+    /failed to fetch|networkerror|err_blocked|err_connection|blocked/i.test(rawMessage) ||
+    /failed to fetch|networkerror|err_blocked|err_connection|blocked/i.test(code);
+  const message = blocked
+    ? `${rawMessage}. Probabile blocco da un'estensione (ad blocker, uBlock, AdGuard) o dalla rete: disattivala per questo sito o prova in modalità incognito.`
+    : rawMessage;
+  return { code, message };
+}
+
+/** Errori del popup che devono passare al redirect. */
+const REDIRECT_FALLBACK_CODES = new Set([
+  "auth/popup-blocked",
+  "auth/operation-not-supported-in-this-environment",
+  "auth/web-storage-unsupported",
+  "auth/cancelled-popup-request",
+  "auth/argument-error",
+]);
 
 /**
  * Accesso obbligatorio con Google: senza login l'app mostra solo la pagina di
@@ -59,39 +87,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const auth = getFirebaseAuth();
     let cancelled = false;
 
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+    const applyUser = (firebaseUser: User | null) => {
       if (cancelled) return;
-      if (firebaseUser) {
-        const authUser = toAuthUser(firebaseUser);
-        // Una vecchia sessione anonima non vale più: solo Google è ammesso.
-        if (!authUser.isGoogle) {
-          setUser(null);
-          setLoading(false);
-          void firebaseSignOut(auth);
-          return;
-        }
-        setUser(authUser);
-        setError(null);
-      } else {
+      if (!firebaseUser) {
         setUser(null);
+        return;
       }
-      setLoading(false);
+      // Una vecchia sessione anonima non vale più: solo Google è ammesso.
+      if (firebaseUser.isAnonymous) {
+        setUser(null);
+        void firebaseSignOut(auth);
+        return;
+      }
+      setUser(toAuthUser(firebaseUser));
+      setError(null);
+    };
+
+    // La pagina di accesso appare solo dopo che stato di autenticazione e
+    // ritorno dal redirect sono stati letti.
+    let authSettled = false;
+    let redirectSettled = false;
+    const finishLoading = () => {
+      if (!cancelled && authSettled && redirectSettled) setLoading(false);
+    };
+
+    void setPersistence(auth, browserLocalPersistence).catch(() => {
+      // Persistenza di default: l'accesso funziona comunque.
+    });
+
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      applyUser(firebaseUser);
+      authSettled = true;
+      finishLoading();
     });
 
     // Completa un accesso con redirect (telefono e computer).
     getRedirectResult(auth)
       .then((result) => {
-        if (cancelled) return;
-        if (result?.user) {
-          setUser(toAuthUser(result.user));
-          setError(null);
-        }
+        if (result?.user) applyUser(result.user);
       })
       .catch((caught: unknown) => {
-        const code = (caught as { code?: string }).code ?? "auth/error";
-        const rawMessage = caught instanceof Error ? caught.message : String(caught);
+        const { code, message } = errorText(caught);
         console.warn("redirect sign-in failed", caught);
-        if (!cancelled) setError(`${code}: ${rawMessage}`);
+        if (!cancelled) setError(`${code}: ${message}`);
+      })
+      .finally(() => {
+        redirectSettled = true;
+        finishLoading();
       });
 
     return () => {
@@ -105,20 +147,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error("Firebase non è configurato.");
     }
     setError(null);
+    const auth: Auth = getFirebaseAuth();
     try {
-      const auth = getFirebaseAuth();
-      await signInWithRedirect(auth, googleProvider);
+      // Il popup evita i blocchi dei cookie di terze parti che riportano alla
+      // pagina di accesso dopo il redirect.
+      await signInWithPopup(auth, googleProvider);
     } catch (caught) {
-      const code = (caught as { code?: string }).code ?? "auth/error";
-      const rawMessage = caught instanceof Error ? caught.message : String(caught);
-      const blocked =
-        /failed to fetch|networkerror|err_blocked|err_connection|blocked/i.test(rawMessage) ||
-        /failed to fetch|networkerror|err_blocked|err_connection|blocked/i.test(code);
-      const message = blocked
-        ? `${rawMessage}. Probabile blocco da un'estensione (ad blocker, uBlock, AdGuard) o dalla rete: disattivala per questo sito o prova in modalità incognito.`
-        : rawMessage;
-      setError(`${code}: ${message}`);
-      throw caught;
+      const { code, message } = errorText(caught);
+      if (code === "auth/popup-closed-by-user") {
+        setError("Accesso annullato.");
+        return;
+      }
+      if (!REDIRECT_FALLBACK_CODES.has(code)) {
+        setError(`${code}: ${message}`);
+        throw caught;
+      }
+      try {
+        await signInWithRedirect(auth, googleProvider);
+      } catch (redirectError) {
+        const redirect = errorText(redirectError);
+        setError(`${redirect.code}: ${redirect.message}`);
+        throw redirectError;
+      }
     }
   };
 
@@ -128,10 +178,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const auth = getFirebaseAuth();
       await firebaseSignOut(auth);
-      // onAuthStateChanged riapre poi una sessione anonima.
     } catch (caught) {
-      const rawMessage = caught instanceof Error ? caught.message : String(caught);
-      setError(rawMessage);
+      const message = errorText(caught).message;
+      setError(message);
       throw caught;
     }
   };
