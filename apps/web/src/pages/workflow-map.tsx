@@ -78,11 +78,28 @@ const CUSTOM_ACTION = "__custom__";
 const PUBLISH_PROVIDERS = new Set(["instagram", "buffer", "make", "n8n", "zapier", "facebook-pages", "youtube", "tiktok", "linkedin"]);
 const AI_PROVIDERS = new Set(["chatgpt", "claude", "gemini", "mistral", "groq", "openrouter", "nvidia"]);
 
-/** Opzioni di azione di un elemento: l'azione di default, le opzioni proprie e "Personalizza". */
+/** Opzioni di azione di un elemento: l'azione di default e le opzioni proprie. */
 function nodeActionOptions(definition: ProviderDefinition): string[] {
   const own = definition.actions ?? [];
-  const all = [definition.action, ...own].filter((value, index, list) => value && list.indexOf(value) === index);
-  return all;
+  return [definition.action, ...own].filter((value, index, list) => value && list.indexOf(value) === index);
+}
+
+/** Azioni già spuntate nel nodo, con la migrazione della vecchia scelta singola. */
+function nodeSelectedActions(node: WorkflowNode, definition: ProviderDefinition): string[] {
+  const options = nodeActionOptions(definition);
+  const saved = node.selectedActions ?? [];
+  const legacy =
+    typeof node.selectedAction === "string" && node.selectedAction && node.selectedAction !== CUSTOM_ACTION
+      ? node.selectedAction
+      : "";
+  const all = [...saved, ...(legacy ? [legacy] : [])];
+  // Nessuna scelta salvata: l'azione di default resta spuntata, come quando era una tendina.
+  const chosen = all.length > 0 ? all : [definition.action];
+  return options.filter((option) => chosen.includes(option));
+}
+
+function nodeCustomEnabled(node: WorkflowNode): boolean {
+  return node.customActionEnabled === true || node.selectedAction === CUSTOM_ACTION;
 }
 
 function technicalDetail(error: unknown): string {
@@ -386,23 +403,30 @@ export function WorkflowMapPage() {
     commit(workflow.nodes.map((node) => (node.id === id ? { ...node, done: !node.done } : node)));
   };
 
-  const selectNodeAction = (id: string, value: string) => {
+  const toggleNodeAction = (id: string, value: string) => {
     commit(
       workflow.nodes.map((node) => {
         if (node.id !== id) return node;
-        if (value === CUSTOM_ACTION) {
-          return { ...node, selectedAction: CUSTOM_ACTION, customAction: node.customAction ?? "" };
-        }
-        const next: WorkflowNode = { ...node, selectedAction: value };
-        delete next.customAction;
-        return next;
+        const definition = providerById[node.provider];
+        const current = new Set(nodeSelectedActions(node, definition));
+        if (current.has(value)) current.delete(value);
+        else current.add(value);
+        return { ...node, selectedActions: Array.from(current) };
       }),
+    );
+  };
+
+  const toggleNodeCustomAction = (id: string) => {
+    commit(
+      workflow.nodes.map((node) =>
+        node.id === id ? { ...node, customActionEnabled: !nodeCustomEnabled(node), customAction: node.customAction ?? "" } : node,
+      ),
     );
   };
 
   const setNodeCustomAction = (id: string, text: string) => {
     commit(
-      workflow.nodes.map((node) => (node.id === id ? { ...node, selectedAction: CUSTOM_ACTION, customAction: text } : node)),
+      workflow.nodes.map((node) => (node.id === id ? { ...node, customActionEnabled: true, customAction: text } : node)),
     );
   };
 
@@ -713,11 +737,14 @@ export function WorkflowMapPage() {
             </span>
             <span className="mt-0.5 block text-sm font-semibold leading-snug">{definition.name}</span>
             <span className="block text-xs text-muted">
-              {node.selectedAction === CUSTOM_ACTION
-                ? node.customAction?.trim()
-                  ? `Personalizza: ${node.customAction.trim()}`
-                  : "Personalizza…"
-                : node.selectedAction || definition.action}
+              {(() => {
+                const chosen = nodeSelectedActions(node, definition);
+                const labels = [...chosen];
+                if (nodeCustomEnabled(node)) {
+                  labels.push(node.customAction?.trim() ? `Personalizza: ${node.customAction.trim()}` : "Personalizza…");
+                }
+                return labels.length > 0 ? labels.join(" · ") : "Nessuna azione scelta";
+              })()}
             </span>
           </button>
           <div className="relative shrink-0">
@@ -1226,7 +1253,8 @@ export function WorkflowMapPage() {
             onFreebuffTitle={setFreebuffTitle}
             onFreebuffInput={setFreebuffInput}
             onToggleTask={(taskId) => toggleFreebuffTask(selected.id, taskId)}
-            onSelectAction={(value) => selectNodeAction(selected.id, value)}
+            onToggleAction={(value) => toggleNodeAction(selected.id, value)}
+            onToggleCustomAction={() => toggleNodeCustomAction(selected.id)}
             onCustomAction={(text) => setNodeCustomAction(selected.id, text)}
             onRunFreebuff={() => void runFreebuff(selected.id)}
             onToggleConnected={() => toggleConnected(selected.id)}
@@ -1326,7 +1354,8 @@ function NodeDetailsContent({
   onFreebuffTitle,
   onFreebuffInput,
   onToggleTask,
-  onSelectAction,
+  onToggleAction,
+  onToggleCustomAction,
   onCustomAction,
   onRunFreebuff,
   onToggleConnected,
@@ -1352,7 +1381,8 @@ function NodeDetailsContent({
   onFreebuffTitle: (value: string) => void;
   onFreebuffInput: (value: string) => void;
   onToggleTask: (taskId: string) => void;
-  onSelectAction: (value: string) => void;
+  onToggleAction: (value: string) => void;
+  onToggleCustomAction: () => void;
   onCustomAction: (text: string) => void;
   onRunFreebuff: () => void;
   onToggleConnected: () => void;
@@ -1378,35 +1408,60 @@ function NodeDetailsContent({
       </div>
 
       <div className="rounded-xl border border-line bg-elevated/30 p-3">
-        <label className="text-xs font-semibold" htmlFor={`action-${node.id}`}>
-          Azione di questo elemento
-        </label>
+        <p className="text-xs font-semibold">Azioni di questo elemento</p>
         <p className="mt-0.5 text-[11px] text-muted">
-          Scegli cosa deve fare {definition.name} nel workflow. L'ultima opzione è libera.
+          Spunta una o più azioni. Puoi scegliere più azioni insieme per {definition.name}.
+          L'ultima casella è libera: scrivi quello che vuoi.
         </p>
-        <Select
-          id={`action-${node.id}`}
-          className="mt-2 w-full"
-          value={node.selectedAction ?? definition.action}
-          onChange={(event) => onSelectAction(event.target.value)}
-        >
-          {nodeActionOptions(definition).map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-          <option value={CUSTOM_ACTION}>Personalizza…</option>
-        </Select>
-        {node.selectedAction === CUSTOM_ACTION ? (
-          <div className="mt-2">
-          <Field label="La tua azione" htmlFor={`custom-action-${node.id}`}>
-            <Textarea
-              value={node.customAction ?? ""}
-              onChange={(event) => onCustomAction(event.target.value)}
-              placeholder="Scrivi quello che vuoi che faccia questo elemento…"
-              rows={3}
+        <div className="mt-2 grid gap-1.5">
+          {nodeActionOptions(definition).map((option) => {
+            const checked = nodeSelectedActions(node, definition).includes(option);
+            return (
+              <label
+                key={option}
+                className={cn(
+                  "flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 text-xs",
+                  checked ? "border-brand/60 bg-surface" : "border-line bg-elevated/20",
+                )}
+              >
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 shrink-0 rounded-[4px] accent-brand"
+                  checked={checked}
+                  onChange={() => onToggleAction(option)}
+                />
+                <span className={checked ? "font-medium text-fg" : "text-muted"}>{option}</span>
+              </label>
+            );
+          })}
+          <label
+            className={cn(
+              "flex cursor-pointer items-center gap-2.5 rounded-lg border p-2.5 text-xs",
+              nodeCustomEnabled(node) ? "border-brand/60 bg-surface" : "border-line bg-elevated/20",
+            )}
+          >
+            <input
+              type="checkbox"
+              className="h-4 w-4 shrink-0 rounded-[4px] accent-brand"
+              checked={nodeCustomEnabled(node)}
+              onChange={onToggleCustomAction}
             />
-          </Field>
+            <span className={nodeCustomEnabled(node) ? "font-medium text-fg" : "text-muted"}>
+              Personalizza…
+            </span>
+          </label>
+        </div>
+        {nodeCustomEnabled(node) ? (
+          <div className="mt-2">
+            <Field label="La tua azione" htmlFor={`custom-action-${node.id}`}>
+              <Textarea
+                id={`custom-action-${node.id}`}
+                value={node.customAction ?? ""}
+                onChange={(event) => onCustomAction(event.target.value)}
+                placeholder="Scrivi quello che vuoi che faccia questo elemento…"
+                rows={3}
+              />
+            </Field>
           </div>
         ) : null}
       </div>

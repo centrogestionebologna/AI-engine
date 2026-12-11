@@ -103,10 +103,14 @@ export interface WorkflowNode {
   parallel?: boolean;
   /** Compiti Freebuff scelti per questo nodo (solo per provider "freebuff"). */
   tasks?: string[];
-  /** Azione scelta dall'utente per questo nodo: una delle options del provider o un testo libero. */
-  selectedAction?: string;
-  /** Testo libero dell'opzione "Personalizza" (solo se l'utente l'ha scelto). */
+  /** Azioni scelte per questo nodo: più opzioni del provider insieme. */
+  selectedActions?: string[];
+  /** Se vero, l'utente ha spuntato "Personalizza" e scritto un testo libero. */
+  customActionEnabled?: boolean;
+  /** Testo libero dell'opzione "Personalizza" (solo se spuntata). */
   customAction?: string;
+  /** Vecchio campo singolo: letto solo per migrare le scelte già salvate. */
+  selectedAction?: string;
 }
 
 export interface Workflow {
@@ -1817,9 +1821,14 @@ function toWorkflowDoc(workflow: Workflow): Record<string, unknown> {
       };
       const tasks = (item.tasks ?? []).filter((task) => typeof task === "string" && task.length > 0);
       if (tasks.length > 0) plain.tasks = tasks;
-      // Stringa vuota definita: con merge sovrascrive un testo personalizzato precedente.
-      plain.selectedAction = typeof item.selectedAction === "string" ? item.selectedAction : "";
+      // Campi definiti anche quando vuoti: con merge sovrascrivono le scelte precedenti.
+      const selectedActions = (item.selectedActions ?? []).filter(
+        (action): action is string => typeof action === "string" && action.length > 0,
+      );
+      plain.selectedActions = selectedActions;
+      plain.customActionEnabled = item.customActionEnabled === true || item.selectedAction === "__custom__";
       plain.customAction = typeof item.customAction === "string" ? item.customAction : "";
+      plain.selectedAction = "";
       return plain;
     }),
   };
@@ -1881,7 +1890,14 @@ function parseWorkflowDoc(data: Record<string, unknown> | undefined): Workflow |
         parallel: item.parallel === true,
       };
       if (tasks.length > 0) parsed.tasks = tasks;
-      if (typeof item.selectedAction === "string" && item.selectedAction.trim()) parsed.selectedAction = item.selectedAction;
+      // Nuovo formato: lista di azioni. Vecchio formato: una sola azione (o "__custom__").
+      const actions = Array.isArray(item.selectedActions)
+        ? item.selectedActions.filter((action): action is string => typeof action === "string" && action.trim() !== "")
+        : [];
+      const legacy = typeof item.selectedAction === "string" ? item.selectedAction.trim() : "";
+      if (actions.length === 0 && legacy && legacy !== "__custom__") actions.push(legacy);
+      if (actions.length > 0) parsed.selectedActions = actions;
+      if (item.customActionEnabled === true || legacy === "__custom__") parsed.customActionEnabled = true;
       if (typeof item.customAction === "string" && item.customAction.trim()) parsed.customAction = item.customAction;
       return parsed;
     })
