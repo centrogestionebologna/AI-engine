@@ -48,8 +48,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { randomId } from "./utils";
-import { doc, setDoc, onSnapshot, type Unsubscribe } from "firebase/firestore";
-import { getDb } from "./firebase";
+import { doc, getDoc, setDoc, onSnapshot, type Unsubscribe } from "firebase/firestore";
+import { getDb, getFirebaseAuth } from "./firebase";
 import { isFirebaseConfigured } from "./config";
 
 export type NodeCategory = "trigger" | "ai" | "service" | "output";
@@ -1609,11 +1609,23 @@ export async function saveWorkflow(workflow: Workflow): Promise<void> {
     // Storage might be full or blocked: the editor keeps working in memory.
   }
   if (!isFirebaseConfigured) return;
+  const uid = currentUid();
+  if (!uid) return;
   try {
-    const ref = doc(getDb(), "workflows", "main");
+    const ref = doc(getDb(), "workflows", uid);
     await setDoc(ref, next, { merge: true });
   } catch (error) {
     console.warn("workflow_save_failed", (error as Error).message);
+  }
+}
+
+/** uid dell'account Google collegato, oppure null. */
+export function currentUid(): string | null {
+  if (!isFirebaseConfigured) return null;
+  try {
+    return getFirebaseAuth().currentUser?.uid ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -1656,21 +1668,34 @@ function parseWorkflowDoc(data: Record<string, unknown> | undefined): Workflow |
  * Returns an unsubscribe function. Falls back to no-op when Firebase is not configured.
  */
 export function subscribeWorkflow(
+  uid: string,
   onNext: (workflow: Workflow) => void,
   onError?: (error: Error) => void,
 ): () => void {
-  if (!isFirebaseConfigured) return () => {};
+  if (!isFirebaseConfigured || !uid) return () => {};
   let unsubscribe: Unsubscribe | null = null;
   try {
-    const ref = doc(getDb(), "workflows", "main");
+    const ref = doc(getDb(), "workflows", uid);
     unsubscribe = onSnapshot(
       ref,
       (snap) => {
         if (!snap.exists()) {
-          // First device: seed the shared document with the local/default workflow.
-          const seed = loadWorkflow();
-          void setDoc(ref, { ...seed, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
-          onNext(seed);
+          // Primo accesso di questo account: copia il vecchio documento condiviso
+          // se esiste, altrimenti parte dal workflow salvato in questo browser.
+          const fallback = loadWorkflow();
+          void (async () => {
+            try {
+              const previous = await getDoc(doc(getDb(), "workflows", "main"));
+              const parsed = previous.exists()
+                ? parseWorkflowDoc(previous.data() as Record<string, unknown>)
+                : null;
+              const seed = parsed ?? fallback;
+              await setDoc(ref, { ...seed, updatedAt: new Date().toISOString() }, { merge: true });
+            } catch {
+              await setDoc(ref, { ...fallback, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
+            }
+          })();
+          onNext(fallback);
           return;
         }
         const parsed = parseWorkflowDoc(snap.data() as Record<string, unknown>);

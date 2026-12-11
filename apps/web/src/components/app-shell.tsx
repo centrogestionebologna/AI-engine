@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { appName, isFirebaseConfigured, useApiBaseUrl } from "../lib/config";
+import { useRealtimeSync } from "../lib/realtime";
 import { cn } from "../lib/utils";
 import { Logo } from "./logo";
 import { ThemeToggle } from "./theme-toggle";
@@ -46,6 +47,7 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
 export function AppShell() {
   const [open, setOpen] = useState(false);
   const apiBaseUrl = useApiBaseUrl();
+  const realtime = useRealtimeSync();
 
   const sidebar = (
     <div className="flex h-full flex-col gap-6 p-4">
@@ -102,6 +104,14 @@ export function AppShell() {
           <p className="mt-0.5">Accesso con Google obbligatorio.</p>
           <p className="mt-1">Firebase: {isFirebaseConfigured ? "pronto" : "da configurare"}</p>
           <p className="truncate">Backend: {apiBaseUrl ? "collegato" : "da impostare"}</p>
+          <p className={realtime.failed ? "text-warn" : "text-ok"}>
+            Sincronizzazione:{" "}
+            {realtime.failed
+              ? "errore nelle regole Firestore"
+              : realtime.listening > 0
+                ? "in tempo reale"
+                : "attesa dell'accesso"}
+          </p>
         </div>
       </div>
     </div>

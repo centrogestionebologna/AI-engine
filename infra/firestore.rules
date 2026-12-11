@@ -167,11 +167,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Shared workflow map: readable and writable by any signed-in user so edits
-    // sync in real time across devices (phone and computer).
-    match /workflows/{docId} {
-      allow get, list: if signedIn();
-      allow create, update: if signedIn();
+    // Workflow map of the account: one document per uid, real time on every device.
+    match /workflows/{uid} {
+      allow get, list: if isSelf(uid);
+      allow create, update: if isSelf(uid);
       allow delete: if false;
     }
 

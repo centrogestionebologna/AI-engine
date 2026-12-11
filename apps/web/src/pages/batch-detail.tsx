@@ -25,6 +25,7 @@ import {
 } from "@app/shared";
 import { api } from "../lib/api";
 import { useBatch, useIgAccount, usePosts, usePreviewUrls, useSnapshots } from "../lib/queries";
+import { useBatchSync } from "../lib/realtime";
 import { errorMessage, formatDateTime, formatDuration, minutesFromNow } from "../lib/utils";
 import { VariantCard } from "../components/variant-card";
 import { RankingTable } from "../components/ranking-table";
@@ -60,6 +61,8 @@ export function BatchDetailPage() {
   const publishedPosts = scheduledPosts.filter((post) => post.status === "published");
   const postIds = useMemo(() => scheduledPosts.map((post) => post.id), [scheduledPosts]);
   const snapshots = useSnapshots(postIds);
+  // Il telefono e il computer vedono lo stesso lotto in tempo reale.
+  useBatchSync(id);
 
   useEffect(() => {
     if (!batch || variants.length === 0) return;

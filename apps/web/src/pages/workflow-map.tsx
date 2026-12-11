@@ -227,7 +227,7 @@ function GuideLink({ href, children }: { href: string; children: ReactNode }) {
 export function WorkflowMapPage() {
   const navigate = useNavigate();
   const toast = useToast();
-  const { error: authError } = useAuth();
+  const { user, error: authError } = useAuth();
   const { data: igAccount } = useIgAccount();
   const apiBaseUrl = useApiBaseUrl();
   const [workflow, setWorkflow] = useState<Workflow>(() => loadWorkflow());
@@ -285,9 +285,10 @@ export function WorkflowMapPage() {
     return () => document.removeEventListener("click", close);
   }, [menuFor]);
 
-  // Keep the workflow in sync across devices in real time.
+  // Keep the workflow in sync across devices in real time, per Google account.
   useEffect(() => {
-    const unsubscribe = subscribeWorkflow((incoming) => {
+    if (!user?.uid) return;
+    const unsubscribe = subscribeWorkflow(user.uid, (incoming) => {
       setWorkflow((prev) => {
         if (prev && prev.updatedAt && incoming.updatedAt && incoming.updatedAt <= prev.updatedAt && incoming.updatedAt <= (lastAppliedRef.current || "")) {
           return prev;
@@ -297,7 +298,7 @@ export function WorkflowMapPage() {
       });
     });
     return unsubscribe;
-  }, []);
+  }, [user?.uid]);
 
   const commit = (nodes: WorkflowNode[]) => {
     const copy = nodes.map((node, index) => (index === 0 ? { ...node, connected: true } : node));
