@@ -41,9 +41,9 @@ function toAuthUser(user: User): AuthUser {
 }
 
 /**
- * Accesso opzionale con Google. Senza accesso l'app apre da sola una sessione
- * anonima, così il motore funziona anche senza login. Accedendo con Google lo
- * stesso account è disponibile su telefono e computer in tempo reale.
+ * Accesso obbligatorio con Google: senza login l'app mostra solo la pagina di
+ * accesso. Con Google lo stesso account è disponibile su telefono e computer.
+ * Le vecchie sessioni anonime vengono chiuse.
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -62,7 +62,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (cancelled) return;
       if (firebaseUser) {
-        setUser(toAuthUser(firebaseUser));
+        const authUser = toAuthUser(firebaseUser);
+        // Una vecchia sessione anonima non vale più: solo Google è ammesso.
+        if (!authUser.isGoogle) {
+          setUser(null);
+          setLoading(false);
+          void firebaseSignOut(auth);
+          return;
+        }
+        setUser(authUser);
         setError(null);
       } else {
         setUser(null);

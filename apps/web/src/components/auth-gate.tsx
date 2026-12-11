@@ -18,7 +18,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!user) {
+  if (!user || !user.isGoogle) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-bg px-4">
         <div className="w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-6 text-center shadow-soft">
