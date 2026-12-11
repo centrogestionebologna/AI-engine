@@ -1077,18 +1077,27 @@ export const providers: ProviderDefinition[] = [
     icon: CalendarClock,
     accent: "bg-blue-500/10 text-blue-400",
     optional: true,
-    integration: "guide",
+    integration: "adapter",
+    testable: true,
     env: ["BUFFER_ACCESS_TOKEN"],
     steps: [
       {
         title: "Crea il token",
-        body: "Buffer → Developer → Create app → genera un access token.",
-        link: { label: "Buffer Developers", href: "https://buffer.com/developers/apps" },
+        body: "Buffer → Publish → Settings → API → Create key. La chiave si vede una volta sola: copiala subito.",
+        link: { label: "Buffer API settings", href: "https://publish.buffer.com/settings/api" },
       },
       {
-        title: "Serve un adattatore",
-        body: "Aggiungi BUFFER_ACCESS_TOKEN su Render e collega il nodo all'API Buffer.",
+        title: "Salva il token nel nodo",
+        body: "Apri il modulo Chiavi di Buffer qui sotto, incolla il token in BUFFER_ACCESS_TOKEN e premi Salva chiavi.",
         env: ["BUFFER_ACCESS_TOKEN"],
+      },
+      {
+        title: "Collega un canale",
+        body: "Su Buffer collega Instagram o un altro social. Il nodo legge i canali con il token salvato.",
+      },
+      {
+        title: "Manda il post",
+        body: "Scegli il canale, scrivi il testo e premi Manda a Buffer. Il post va in coda, a un'ora precisa o subito.",
       },
     ],
   },

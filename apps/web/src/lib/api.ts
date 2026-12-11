@@ -113,6 +113,27 @@ export interface SetupSaveResult {
   checkedAt: string;
 }
 
+export interface BufferChannel {
+  id: string;
+  name: string;
+  service: string;
+}
+
+export interface BufferChannelsResult {
+  ok: boolean;
+  code: string;
+  message: string;
+  channels: BufferChannel[];
+}
+
+export interface BufferScheduleResult {
+  ok: boolean;
+  code: string;
+  message: string;
+  postId?: string;
+  dueAt?: string;
+}
+
 export interface ApiClient {
   getProfile(): Promise<UserProfile | null>;
   listBatches(): Promise<Batch[]>;
@@ -150,6 +171,13 @@ export interface ApiClient {
   }): Promise<FreebuffTasksResult>;
   getSetupStatus(): Promise<SetupStatus>;
   saveSetupSecrets(values: Record<string, string>): Promise<SetupSaveResult>;
+  bufferChannels(): Promise<BufferChannelsResult>;
+  bufferSchedule(input: {
+    text: string;
+    channelId: string;
+    mode: "addToQueue" | "shareNow" | "customScheduled";
+    dueAt?: string;
+  }): Promise<BufferScheduleResult>;
 }
 
 async function callable<T>(name: string, data?: unknown): Promise<T> {
@@ -404,6 +432,14 @@ export const api: ApiClient = {
 
   async saveSetupSecrets(values) {
     return callable<SetupSaveResult>("saveSetupSecrets", { values });
+  },
+
+  async bufferChannels() {
+    return callable<BufferChannelsResult>("bufferChannels");
+  },
+
+  async bufferSchedule(input) {
+    return callable<BufferScheduleResult>("bufferSchedule", input);
   },
 };
 

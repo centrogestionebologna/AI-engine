@@ -45,5 +45,6 @@ export { integrationStatus, testIntegration, notifyIntegration } from "./integra
 
 export { aiDraft } from "./ai.js";
 export { freebuffTasks } from "./freebuff.js";
+export { bufferChannels, bufferSchedule } from "./buffer.js";
 
 export { setupStatus, saveSetupSecrets } from "./setup.js";

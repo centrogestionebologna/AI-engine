@@ -2,6 +2,7 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { REGION, env } from "./lib/env.js";
 import { requireUid } from "./lib/admin.js";
 import { testAiProvider } from "./ai.js";
+import { testBuffer } from "./buffer.js";
 
 interface ProviderSpec {
   id: string;
@@ -41,6 +42,7 @@ const PROVIDERS: ProviderSpec[] = [
   { id: "make", label: "Make", keys: ["MAKE_WEBHOOK_URL"], adapter: true, note: "POST JSON al webhook dello scenario." },
   { id: "n8n", label: "n8n", keys: ["N8N_WEBHOOK_URL"], adapter: true, note: "POST JSON al webhook n8n." },
   { id: "zapier", label: "Zapier", keys: ["ZAPIER_WEBHOOK_URL"], adapter: true, note: "POST JSON al Catch Hook." },
+  { id: "buffer", label: "Buffer", keys: ["BUFFER_ACCESS_TOKEN"], adapter: true, note: "Programma i post con la Publish API; il test legge account e canali." },
   { id: "stripe", label: "Stripe", keys: ["STRIPE_SECRET_KEY"], adapter: false, note: "Serve un adattatore per Checkout." },
   { id: "brevo", label: "Brevo", keys: ["BREVO_API_KEY"], adapter: false, note: "Serve un adattatore per le email." },
 ];
@@ -95,6 +97,10 @@ export const testIntegration = onCall({ region: REGION, timeoutSeconds: 60 }, as
 
   if (["slack", "discord", "telegram", "make", "n8n", "zapier"].includes(id)) {
     return sendNotification(id, "AI-engine: test di collegamento riuscito.");
+  }
+
+  if (id === "buffer") {
+    return testBuffer();
   }
 
   return {

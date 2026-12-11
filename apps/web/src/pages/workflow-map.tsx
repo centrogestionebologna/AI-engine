@@ -55,6 +55,8 @@ import { cn, readVideoMeta } from "../lib/utils";
 import { Badge, Button, Card, Field, Input, Progress, Select, Textarea, buttonClasses } from "../components/ui";
 import { Modal } from "../components/ui/modal";
 import { useToast } from "../components/ui/toast";
+import { ServiceKeyForm } from "../components/service-key-form";
+import { BufferPanel } from "../components/buffer-panel";
 
 type StatusTone = "success" | "warn" | "danger" | "neutral" | "brand";
 
@@ -1302,7 +1304,7 @@ function NodeDetailsContent({
                       ? "Sì. Durante Esegui questo provider genera brief, didascalie e hashtag, e li salva nel lotto."
                       : "Solo test. Il nodo non viene usato in Esegui. Premi Attiva in Esegui per generare davvero brief e didascalie."
                     : "Sì, il backend ha un adattatore per il test. Servono la chiave e la verifica."
-              : "Non ancora. Questo servizio è solo un connettore descritto: per eseguirlo nel workflow serve scrivere un adattatore nel backend."}
+              : "Non ancora. Questo servizio è solo un connettore descritto: per eseguirlo nel workflow serve un adattatore nel backend. Intanto puoi salvare le chiavi nel modulo qui sotto: restano nel database dell'app, pronte per l'adattatore."}
         </p>
         {definition.env?.length ? (
           <div className="mt-2 flex flex-wrap gap-1">
@@ -1352,6 +1354,17 @@ function NodeDetailsContent({
           <pre className={cn("mt-1 whitespace-pre-wrap break-words font-mono text-[10px]", testResult.ok ? "text-ok" : "text-danger")}>
             {testResult.message}
           </pre>
+        </div>
+      ) : null}
+
+      {definition.integration === "guide" && definition.env?.length ? (
+        <ServiceKeyForm serviceName={definition.name} keys={definition.env} />
+      ) : null}
+
+      {definition.id === "buffer" ? (
+        <div className="space-y-3">
+          <ServiceKeyForm serviceName={definition.name} keys={definition.env ?? []} providerId="buffer" />
+          <BufferPanel />
         </div>
       ) : null}
 
