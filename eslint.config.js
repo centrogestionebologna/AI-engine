@@ -11,6 +11,7 @@ export default tseslint.config(
       "**/*.config.ts",
       "**/vite-env.d.ts",
       "functions/lib/**",
+      "freebuff-sites-build/**",
     ],
   },
   js.configs.recommended,

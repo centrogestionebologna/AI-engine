@@ -39,7 +39,7 @@ export function ServiceKeyForm({ serviceName, keys, providerId }: ServiceKeyForm
 
   useEffect(() => {
     void loadStatus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line
   }, [apiBaseUrl]);
 
   const save = async (event: FormEvent) => {
