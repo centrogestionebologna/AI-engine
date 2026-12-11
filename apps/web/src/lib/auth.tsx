@@ -1,10 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   GoogleAuthProvider,
-  browserLocalPersistence,
   getRedirectResult,
   onAuthStateChanged,
-  setPersistence,
   signInWithPopup,
   signInWithRedirect,
   signOut as firebaseSignOut,
@@ -33,6 +31,51 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 const googleProvider = new GoogleAuthProvider();
+
+/** Google senza interfaccia: se la sessione Google esiste, l'accesso è immediato. */
+const silentProvider = new GoogleAuthProvider();
+silentProvider.setCustomParameters({ prompt: "none" });
+
+const AUTO_LOGIN_KEY = "ai-engine.autoLogin.v1";
+const AUTO_ATTEMPT_KEY = "ai-engine.autoLoginAttempt.v1";
+
+/** Ricorda che questo browser ha già fatto l'accesso con Google. */
+function setAutoLogin(on: boolean): void {
+  try {
+    if (on) window.localStorage.setItem(AUTO_LOGIN_KEY, "1");
+    else window.localStorage.removeItem(AUTO_LOGIN_KEY);
+  } catch {
+    // Storage bloccato: l'utente fa l'accesso a mano.
+  }
+}
+
+function hasAutoLogin(): boolean {
+  try {
+    return window.localStorage.getItem(AUTO_LOGIN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Evita un ciclo di redirect quando Google non risponde in modo silenzioso. */
+function silentAttemptAllowed(): boolean {
+  try {
+    const last = Number(window.localStorage.getItem(AUTO_ATTEMPT_KEY) ?? 0);
+    window.localStorage.setItem(AUTO_ATTEMPT_KEY, String(Date.now()));
+    return Date.now() - last > 60_000;
+  } catch {
+    return false;
+  }
+}
+
+/** Errori normali di un tentativo silenzioso: Google non ha una sessione attiva. */
+const SILENT_FAILURES = new Set([
+  "auth/redirect-cancelled-by-user",
+  "auth/popup-closed-by-user",
+  "auth/cancelled-popup-request",
+  "auth/user-cancelled",
+  "auth/operation-not-allowed",
+]);
 
 function toAuthUser(user: User): AuthUser {
   const hasGoogleProvider = user.providerData.some((provider) => provider.providerId === "google.com");
@@ -107,16 +150,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // ritorno dal redirect sono stati letti.
     let authSettled = false;
     let redirectSettled = false;
-    const finishLoading = () => {
-      if (!cancelled && authSettled && redirectSettled) setLoading(false);
+    let currentUser: User | null = null;
+
+    const applyState = (firebaseUser: User | null) => {
+      currentUser = firebaseUser && !firebaseUser.isAnonymous ? firebaseUser : null;
+      applyUser(firebaseUser);
     };
 
-    void setPersistence(auth, browserLocalPersistence).catch(() => {
-      // Persistenza di default: l'accesso funziona comunque.
-    });
+    /**
+     * Senza sessione salvata prova l'accesso Google silenzioso: se il browser ha
+     * già un account Google attivo, l'utente non inserisce le credenziali.
+     */
+    const trySilentLogin = (): boolean => {
+      if (cancelled || currentUser || !hasAutoLogin()) return false;
+      if (!silentAttemptAllowed()) {
+        // Un tentativo recente non è riuscito: niente ciclo, si accede a mano.
+        setAutoLogin(false);
+        return false;
+      }
+      void signInWithRedirect(auth, silentProvider).catch(() => {
+        setAutoLogin(false);
+      });
+      return true;
+    };
+
+    const finishLoading = () => {
+      if (cancelled || !authSettled || !redirectSettled) return;
+      if (currentUser) {
+        setLoading(false);
+        return;
+      }
+      // La pagina resta in caricamento mentre Google risponde.
+      if (trySilentLogin()) return;
+      setLoading(false);
+    };
 
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      applyUser(firebaseUser);
+      applyState(firebaseUser);
+      if (firebaseUser && !firebaseUser.isAnonymous) setAutoLogin(true);
       authSettled = true;
       finishLoading();
     });
@@ -124,11 +195,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Completa un accesso con redirect (telefono e computer).
     getRedirectResult(auth)
       .then((result) => {
-        if (result?.user) applyUser(result.user);
+        if (result?.user) {
+          applyState(result.user);
+          setAutoLogin(true);
+        }
       })
       .catch((caught: unknown) => {
         const { code, message } = errorText(caught);
         console.warn("redirect sign-in failed", caught);
+        if (SILENT_FAILURES.has(code)) {
+          // Tentativo silenzioso senza esito: si torna alla pagina di accesso.
+          setAutoLogin(false);
+          return;
+        }
         if (!cancelled) setError(`${code}: ${message}`);
       })
       .finally(() => {
@@ -177,6 +256,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       const auth = getFirebaseAuth();
+      setAutoLogin(false);
       await firebaseSignOut(auth);
     } catch (caught) {
       const message = errorText(caught).message;

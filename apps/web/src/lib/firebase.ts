@@ -1,5 +1,11 @@
 import { initializeApp, type FirebaseApp } from "firebase/app";
-import { getAuth, connectAuthEmulator, type Auth } from "firebase/auth";
+import {
+  browserLocalPersistence,
+  connectAuthEmulator,
+  getAuth,
+  setPersistence,
+  type Auth,
+} from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator, type Firestore } from "firebase/firestore";
 import { getFunctions, connectFunctionsEmulator, type Functions } from "firebase/functions";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
@@ -49,7 +55,13 @@ function ensureApp(): FirebaseApp {
 }
 
 export function getFirebaseAuth(): Auth {
-  if (!authInstance) authInstance = getAuth(ensureApp());
+  if (!authInstance) {
+    authInstance = getAuth(ensureApp());
+    // Sessione salvata nel browser: alla riapertura l'account è già attivo.
+    void setPersistence(authInstance, browserLocalPersistence).catch(() => {
+      // Se il browser blocca lo storage, Firebase usa la sua persistenza di default.
+    });
+  }
   return authInstance;
 }
 
