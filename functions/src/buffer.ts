@@ -119,13 +119,20 @@ export async function testBuffer(): Promise<{ ok: boolean; code: string; message
   };
 }
 
-const CHANNELS_QUERY = `query Channels($organizationId: String!) {
-  channels(input: { organizationId: $organizationId }) {
+/**
+ * L'API Buffer usa il tipo `OrganizationId!`, non `String!`.
+ * Per non dipendere dal nome dello scalare, l'id va scritto dentro la query come letterale.
+ */
+function channelsQuery(organizationId: string): string {
+  const safeId = JSON.stringify(organizationId);
+  return `query Channels {
+  channels(input: { organizationId: ${safeId} }) {
     id
     service
     name
   }
 }`;
+}
 
 export const bufferChannels = onCall({ region: REGION, timeoutSeconds: 45 }, async (request) => {
   requireUid(request);
@@ -142,7 +149,7 @@ export const bufferChannels = onCall({ region: REGION, timeoutSeconds: 45 }, asy
 
   const errors: string[] = [];
   for (const organization of account.data.organizations) {
-    const result = await graphql<{ channels: Channel[] | null }>(CHANNELS_QUERY, { organizationId: organization.id });
+    const result = await graphql<{ channels: Channel[] | null }>(channelsQuery(organization.id));
     if (!result.ok) {
       errors.push(`${organization.name}: ${result.message}`);
       continue;
